@@ -751,7 +751,7 @@ window.DB = {
         // o Supabase devolve PGRST204. Refaz o upsert sem essas colunas
         // pra não quebrar o sync principal — reaval/chat ficam só locais.
         if (error && (error.code === 'PGRST204' || /revisions|chat|schema cache|column/i.test(error.message || ''))) {
-          console.warn('[db] colunas revisions/chat ausentes — sync sem elas. Rode supabase-instagram-reavaliacao-chat.sql.');
+          console.warn('[db] colunas revisions/chat ausentes — sync sem elas. Rode sql/supabase-instagram-reavaliacao-chat.sql.');
           ({ error } = await _sb
             .from('instagram_validations')
             .upsert(base, { onConflict: 'id' }));
