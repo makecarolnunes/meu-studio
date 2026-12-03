@@ -18,7 +18,7 @@ const ctx = vm.createContext({
   localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
   DB: criarDB(),
 });
-['modelo.js', 'core.js', 'orcamento.js', 'store.js', 'acoes.js'].forEach(f =>
+['modelo.js', 'core.js', 'orcamento.js', 'assistente.js', 'store.js', 'acoes.js'].forEach(f =>
   vm.runInContext(fs.readFileSync(path.join(raiz, f), 'utf8').replace(/^if \(typeof module.*$/m, ''), ctx, { filename: f }));
 const run = code => vm.runInContext(code, ctx);
 const { FX, ST, AC } = { FX: run('FX'), ST: run('ST'), AC: run('AC') };

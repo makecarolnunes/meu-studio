@@ -17,7 +17,7 @@ const ctx = vm.createContext({
   localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } },
   DB: criarDB(),
 });
-['modelo.js', 'core.js', 'orcamento.js', 'store.js', 'acoes.js'].forEach(f =>
+['modelo.js', 'core.js', 'orcamento.js', 'assistente.js', 'store.js', 'acoes.js'].forEach(f =>
   vm.runInContext(fs.readFileSync(path.join(raiz, f), 'utf8').replace(/^if \(typeof module.*$/m, ''), ctx, { filename: f }));
 const run = code => vm.runInContext(code, ctx);
 const { FX, ST, AC, ORC } = { FX: run('FX'), ST: run('ST'), AC: run('AC'), ORC: run('ORC') };
@@ -140,7 +140,9 @@ const movs = () => run('stMovs()');
   titulo('5. Só neste mês: pausar Delivery em dezembro');
   const lDel = ST.cfg.orcamento.linhas.find(l => l.nome === 'Delivery');
   await AC.ajustarLinhaMes(DEZ, lDel.id, { pausado: true, motivo: 'viagem' });
-  igual('semanada PF de dezembro = 1.150 / 4', item(DEZ, 'Semanada — semana 1', 'PF').valor, 287.5);
+  // semana que já começou (S1, 01/12) não muda; o resto (1.150 − 375) vai para as semanas que faltam
+  igual('semanada PF de dezembro: S1 fica 375, S2–S4 = 775 / 3', [1, 2, 3, 4].map(n => item(DEZ, 'Semanada — semana ' + n, 'PF').valor), [375, 258.33, 258.33, 258.34]);
+  igual('semanada PF de dezembro soma 1.150', soma(itensMes(DEZ).filter(i => i.entidade === 'PF' && /^Semanada/.test(i.descricao))), 1150);
   igual('orçamento-base não mudou (Delivery 350)', ST.cfg.orcamento.linhas.find(l => l.id === lDel.id).valor, 350);
   igual('folga de dezembro sobe 350; a do orçamento-base fica 353,17', (x => [x.PF.folga, x.PF.folgaBase])(ORC.resumo(ST.cfg.orcamento, DEZ)), [703.17, 353.17]);
   await AC.criarMes(JAN, 'modelo');

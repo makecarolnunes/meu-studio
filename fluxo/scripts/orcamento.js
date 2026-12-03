@@ -54,6 +54,27 @@ const ORC = (function () {
     return s ? s.n : 1;
   }
 
+  // Semanada: total do mês ÷ semanas. Ajuste feito no meio do mês (data `em`
+  // do ajuste mais recente das linhas do grupo): as semanas que já tinham
+  // começado ficam com a parte do orçamento-base; o novo total se divide
+  // entre as que ainda não começaram (o que já passou não muda). Se todas já
+  // começaram, a última absorve a diferença.
+  function semanasDoTotal(orc, g, mes, sems, total) {
+    const n = sems.length;
+    const ls = linhasDe(orc, g.id);
+    const base = r2(ls.reduce((t, l) => t + (l.ativo === false || !vigente(l, mes) ? 0 : mensal(l)), 0));
+    const ems = ls.map(l => ajusteDe(orc, mes, l.id)).filter(a => a && a.em).map(a => a.em).sort();
+    const em = ems.length ? ems[ems.length - 1] : null;
+    let fixas = em ? sems.filter(s => s.ini <= em).length : 0;
+    if (fixas >= n) fixas = n - 1;
+    if (!fixas || Math.abs(total - base) <= EPS) {
+      const parte = r2(total / n);
+      return sems.map((s, k) => k === n - 1 ? r2(total - parte * (n - 1)) : parte);
+    }
+    const parteBase = r2(base / n), resto = Math.max(0, r2(total - parteBase * fixas)), m = n - fixas, parte = r2(resto / m);
+    return sems.map((s, k) => k < fixas ? parteBase : k === n - 1 ? r2(resto - parte * (m - 1)) : parte);
+  }
+
   // ── GERAR o plano do mês ─────────────────────────────────
   // Itens sem id, cada um com `chave` estável (vira origemItemId 'orc:<chave>'):
   //   g:<grupo>          aporte da caixinha (= soma das linhas do mês)
@@ -74,9 +95,9 @@ const ORC = (function () {
 
       if (g.modo === 'semanada') {
         if (!(total > EPS) || !cx) return;
-        const n = sems.length, parte = r2(total / n);
-        sems.forEach((s, k) => add(`g:${g.id}:s${s.n}`, { tipo: 'aporte', dia: s.diaIni, descricao: 'Semanada — semana ' + s.n,
-          valor: k === n - 1 ? r2(total - parte * (n - 1)) : parte, caixinhaId: cx.id }, k));
+        semanasDoTotal(orc, g, mes, sems, total).forEach((v, k) => {
+          if (v > EPS) add(`g:${g.id}:s${sems[k].n}`, { tipo: 'aporte', dia: sems[k].diaIni, descricao: 'Semanada — semana ' + sems[k].n, valor: v, caixinhaId: cx.id }, k);
+        });
         return;
       }
       if ((g.modo === 'contas' || g.modo === 'reserva') && cx && total > EPS)
@@ -401,7 +422,7 @@ const ORC = (function () {
   }
 
   return { FREQ, FREQ_ROT, MODO_ROT, ativo, mensal, anual, fimDe, vigente, ajusteDe, grupo, linha, linhasDe, valorNoMes, estadoNoMes,
-    caixinhaDoGrupo, semanaDoDia, gerarItensMes, resumo, sazonaisCfg, doModelo, planejarSync, gastos, reservas, nivelGasto };
+    caixinhaDoGrupo, semanaDoDia, semanasDoTotal, gerarItensMes, resumo, sazonaisCfg, doModelo, planejarSync, gastos, reservas, nivelGasto };
 })();
 
 if (typeof module !== 'undefined') module.exports = ORC;

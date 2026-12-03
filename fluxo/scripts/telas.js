@@ -13,7 +13,7 @@
 
 const TELAS = { inicio: telaInicio, plano: telaPlano, caixinhas: telaCaixinhas, movs: telaMovs, conciliar: telaConciliar,
   mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario, orcamento: telaOrcamento, distribuir: telaDistribuir,
-  gastos: telaGastos, reservas: telaReservas, previsao: telaPrevisao };
+  gastos: telaGastos, reservas: telaReservas, previsao: telaPrevisao, revisao: telaRevisao };
 
 function render() {
   UI.tab = TAB_ALIAS[UI.tab] || UI.tab;
@@ -94,7 +94,7 @@ function telaInicio() {
   if (!P.quadro.atual) return h + hojeOutroMes(P);
   const sem = linhaSemanada(P);
   return h + `<div class="cols">
-    <div>${cartaoLivre(P)}${caixaAtencao(P)}${sem ? `<section class="card hj-lista">${sem}</section>` : ''}</div>
+    <div>${cartaoLivre(P)}${caixaAtencao(P)}${cartaoRevisao()}${sem ? `<section class="card hj-lista">${sem}</section>` : ''}</div>
     <div>${cartaoAte(P)}${linkOutraEnt()}</div>
   </div>`;
 }
@@ -168,12 +168,15 @@ function caixaAtencao(P) {
   if (pf && Q.proSemDinheiro > FX.EPS) {
     const b = P.distribuicao.proximo;
     return box('alerta', `${b ? esc(b.titulo) : 'Pró-labore'} pode vir menor`, '−' + brl(Q.proSemDinheiro),
-      'a PJ não tem esse valor nem com os clientes agendados no mês', ["go('previsao')", 'Ver previsão']);
+      'a PJ não tem esse valor nem com os clientes agendados no mês', rvPendente() ? ["go('revisao')", 'Ver ajustes'] : ["go('previsao')", 'Ver previsão']);
   }
   const cli = !pf && P.acoes.find(a => a.tipo === 'clientes');
   if (cli) return box('alerta', `${cli.qtd} recebimento${cli.qtd > 1 ? 's' : ''} sem confirmar`, brl(cli.valor), `a data passou · desde ${dm(cli.data)}`, ["go('conciliar')", 'Conferir']);
   return '';
 }
+
+// a revisão da semana tem ajustes esperando decisão?
+const rvPendente = () => { const r = ST.pfLiberado && (ST.revisoes || [])[0]; return !!(r && r.ativo && !r.decidida && (r.sugestoes || []).length); };
 
 // Semanada da semana em foco
 function linhaSemanada(P) {
@@ -798,6 +801,173 @@ function linhaPrevMes(m, escala, V) {
     <div class="hj-d">${c}</div></details>`;
 }
 
+// ══ REVISÃO DA SEMANA (etapa 5) ══════════════════════════
+// PF + PJ juntas, sempre o mês de hoje (Carol, 02/12/2026). Calculada na hora
+// (AS.revisao via AC.revisaoAgora; cache em ST._rv até o próximo dado
+// gravado). O histórico é o que a abertura da semana ou "Nova análise"
+// gravou (ST.revisoes). Só conta o que é certo. Nada muda sem aprovar; o
+// aprovado vale só no mês (orc.ajustes): o orçamento-base não muda.
+function dadosRevisao() {
+  if (!ST._rv || ST._rv.hoje !== stHoje()) ST._rv = { hoje: stHoje(), R: AC.revisaoAgora() };
+  return ST._rv.R;
+}
+const rvMarcada = s => { const v = (UI.rvSel || {})[s.id]; return v == null ? s.marcada : !!v; };
+const rvEditado = s => s.linhas.length === 1 && (UI.rvVal || {})[s.id] != null;
+const rvValor = s => rvEditado(s) ? UI.rvVal[s.id] : s.sugerido;
+const rvEscolhidas = R => R.sugestoes.filter(rvMarcada).map(s => AS.paraAplicar(s, rvEditado(s) ? UI.rvVal[s.id] : null));
+// como o mês fecha com o que está marcado
+function rvDepois(R) {
+  const lista = rvEscolhidas(R), k = 'rv:' + JSON.stringify(lista.map(s => s.linhas));
+  const padrao = 'rv:' + JSON.stringify(R.sugestoes.filter(s => s.marcada).map(s => AS.paraAplicar(s).linhas));
+  if (k === padrao) return R.depois;
+  if (!UI._pn[k]) UI._pn[k] = lista.length ? AC.simularRevisao(lista) : { pj: R.antes.pj, pf: R.antes.pf };
+  return UI._pn[k];
+}
+const rvQtd = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+function telaRevisao() {
+  const iTela = 'Toda semana, na primeira vez que você abre a partir de segunda: PF + PJ, o que mudou e o que ajustar.\n' +
+    'Só conta o que é certo: o que está na conta e o que está agendado.\nNada muda sem você aprovar. O ajuste vale só no mês: o orçamento-base não muda.';
+  const t = titulo('Revisão da semana', iTela);
+  if (!ST.pfLiberado) return t + cartaoPFBloqueado();
+  const R = dadosRevisao(), r0 = (ST.revisoes || [])[0], mc = mesCurto(R.mes);
+  try { if (r0) localStorage.setItem('mk_fluxo_rv_vista', r0.id); } catch (_) {}
+  const fp = R.falta.pj > 0.5, ff = R.falta.pf > 0.5;
+  const iHero = `Saldo no fim de ${mc}: o que está na conta + o que é certo entrar − tudo o que ainda sai.\nPF: só conta o pró-labore que a PJ consegue pagar.`;
+  const hero = `<section class="card hero rv-hero">
+    <div class="row"><span class="eyebrow">${fp ? `PJ não fecha ${mc}` : ff ? `PF não fecha ${mc}` : nomeMes(R.mes)}${info(iHero)}</span>
+      <button class="tag-btn" onclick="rvNova()">Nova análise</button></div>
+    ${fp || ff ? `<div class="hero-v t-alerta">${brl(fp ? R.falta.pj : R.falta.pf)}</div>`
+      : `<div class="hero-v rv-ok-t t-ok">✓ ${R.ok ? 'Planejamento continua adequado' : 'Fecha o mês'}</div>`}
+    <div class="hero-s"><span class="pv-nw">PJ fecha com ${brl(R.antes.pj)}</span> · <span class="pv-nw">PF fecha com ${brl(R.antes.pf)}</span></div>
+  </section>`;
+  const naoAtivo = R.ativo ? '' : `<section class="card orc-ativar"><div class="row"><b>Orçamento-base ainda não está em uso</b>
+      <button class="btn mini" onclick="go('orcamento')">Ver orçamento</button></div>
+    <div class="muted sm">Sem ele, só os números${info('As sugestões mudam as linhas do orçamento-base, só no mês.\nNo Orçamento, toque em "Usar a partir de ' + mc + '".')}</div></section>`;
+  return t + `<div class="cols"><div>${hero}${naoAtivo}${cartaoSugestoes(R, r0)}</div>
+    <div><section class="card hj-lista rv-det">${detalhesRevisao(R)}</section></div></div>`;
+}
+
+function cartaoSugestoes(R, r0) {
+  if (!R.sugestoes.length) return '';
+  const mc = mesCurto(R.mes), D = rvDepois(R), n = R.sugestoes.filter(rvMarcada).length;
+  const resta = (rot, v) => v < -0.5 ? `<div class="kv"><span>Ainda falta na ${rot}${info('Só fecha com mais clientes agendados.\nO que é protegido só muda no Orçamento, por você.')}</span><b class="t-alerta">${brl(-v)}</b></div>` : '';
+  const protegido = `Nunca entram como corte: contas fixas, faxineira, cartão, MEI/DAS, dívidas, o que sai direto da conta (curso mensal), ` +
+    `o que já foi guardado ou gasto (${brl(R.reservado)} nas caixinhas), semana que já começou e a semanada PJ.\n` +
+    `O pró-labore nunca fica abaixo do piso da PF em ${mc}: ${brl(R.piso)}.`;
+  return `<section class="card rv-sug">
+    <h3>Ajustes sugeridos <span class="muted sm">só em ${mc}</span>${info('Vale só neste mês: o orçamento-base não muda.\nPara mudar de vez, use o Orçamento.')}</h3>
+    ${R.sugestoes.map(linhaSugestao).join('')}
+    <div class="rv-dep">
+      <div class="sub-t">Depois dos ajustes</div>
+      <div class="kv"><span>PJ fecha com</span><b>${brl(R.antes.pj)} → <span class="${D.pj < -0.5 ? 't-alerta' : ''}">${brl(D.pj)}</span></b></div>
+      <div class="kv"><span>PF fecha com</span><b>${brl(R.antes.pf)} → <span class="${D.pf < -0.5 ? 't-alerta' : ''}">${brl(D.pf)}</span></b></div>
+      ${resta('PJ', D.pj)}${resta('PF', D.pf)}
+      <div class="muted xs rv-prot">Protegido${info(protegido)}</div>
+    </div>
+    <div class="acoes2 ${r0 && !r0.decidida ? '' : 'um'}">${r0 && !r0.decidida ? '<button class="btn sec" onclick="rvAgoraNao()">Agora não</button>' : ''}
+      <button class="btn" onclick="rvAprovar()" ${n ? '' : 'disabled'}>${n ? `Aprovar ${n}` : 'Aprovar'}</button></div>
+  </section>`;
+}
+function linhaSugestao(s) {
+  const on = rvMarcada(s), v = rvValor(s), d = FX.r2(v - s.atual), sid = esc(s.id);
+  return `<div class="rv-s ${on ? '' : 'off'}">
+    <input type="checkbox" id="rv-${sid}" ${on ? 'checked' : ''} onchange="rvMarcar('${sid}', this.checked)">
+    <label class="rv-m" for="rv-${sid}"><b>${esc(s.titulo)}</b>
+      <small>${brlc(s.atual)} → ${brlc(v)}${rvEditado(s) ? ' (seu valor)' : ''} · ${esc(s.motivo)}</small>
+      ${s.ultima ? '<span class="chip st-hoje">última opção</span>' : ''}</label>
+    <span class="rv-d"><span>${d > 0 ? '+' : d < 0 ? '−' : ''}${brlc(Math.abs(d))}${s.detalhe ? info(s.detalhe) : ''}</span>
+      ${s.linhas.length === 1 ? `<button class="lnk" onclick="formSugestao('${sid}')">mudar</button>` : ''}</span>
+  </div>`;
+}
+
+function detalhesRevisao(R) {
+  const N = R.numeros, mc = mesCurto(R.mes), kv = (rot, v, cls) => `<div class="kv"><span>${rot}</span><b class="${cls || ''}">${v}</b></div>`;
+  // o mês em números (projeção, pró-labore, reservas, falta/sobra)
+  let h = linhaHoje({ k: 'rv-num', titulo: `${nomeMes(R.mes).split(' ')[0]} em números`, sub: 'PJ e PF', valor: '',
+    corpo: kv('Recebido + agendado na PJ', brl(N.certo)) + (N.precisa > FX.EPS ? kv(`Precisa${info('Custos da PJ + pró-labore (orçamento).')}`, brl(N.precisa)) : '') +
+      kv('Atendimentos', `${N.atend}${N.mediaAtend ? ` · média ${N.mediaAtend}` : ''}`) + kv('PJ fecha com', brl(N.pjFim), N.pjFim < -0.5 ? 't-alerta' : '') +
+      (N.proPrevisto > FX.EPS ? kv(`Pró-labore que a PJ paga${info('Com o que está na conta da PJ e os clientes agendados no mês.')}`, `${brl(N.proCobre)} de ${brl(N.proPrevisto)}`, N.proCobre < N.proPrevisto - 0.5 ? 't-alerta' : '') : '') +
+      kv('PF fecha com', brl(N.pfFim), N.pfFim < -0.5 ? 't-alerta' : '') + kv('Falta guardar', brl(N.guardar)) });
+  // o que mudou desde a revisão anterior
+  const M = R.mudou, f = x => v => x.qtd ? String(v) : brlc(v);
+  h += !M.desde ? linhaHoje({ k: 'rv-mud', titulo: 'O que mudou', sub: 'primeira revisão', valor: '' })
+    : M.mesNovo ? linhaHoje({ k: 'rv-mud', titulo: `O que mudou desde ${dm(M.desde)}`, sub: 'mês novo', valor: '' })
+    : linhaHoje({ k: 'rv-mud', titulo: `O que mudou desde ${dm(M.desde)}`, valor: M.lista.length ? String(M.lista.length) : '✓ nada', cor: M.lista.length ? '' : 't-ok',
+      corpo: M.lista.length ? M.lista.map(x => kv(x.rot, `${f(x)(x.antes)} → ${f(x)(x.agora)}`)).join('') : null });
+  // ajustes que já estão no mês (aprovados aqui ou feitos no Orçamento)
+  if (R.ajustes.length) h += linhaHoje({ k: 'rv-aj', titulo: `Ajustes de ${mc}`, sub: 'só no mês', valor: String(R.ajustes.length),
+    corpo: R.ajustes.map(a => `<div class="rv-a"><span class="rv-m"><b>${esc(a.nome)}</b><small>${esc(a.grupo)} · ${a.origem === 'assistente' ? 'revisão' : 'você'}${a.em ? ' · ' + dm(a.em) : ''}</small></span>
+      <span class="rv-d"><span>${brlc(a.base)} → ${a.pausado ? 'pausada' : brlc(a.valor)}</span><button class="lnk" onclick="rvDesfazer('${esc(a.id)}')">desfazer</button></span></div>`).join('') });
+  // próximos meses (só o agendado × o que o orçamento precisa)
+  const P = N.proximos || [];
+  if (P.length) h += linhaHoje({ k: 'rv-prox', titulo: 'Próximos meses', sub: 'agendado × precisa', valor: '',
+    corpo: P.map(p => `<div class="rv-a"><span class="rv-m"><b>${mesCurto(p.mes)}</b><small>agendado ${brlc(p.certo)}${p.precisa > FX.EPS ? ' · precisa ' + brlc(p.precisa) : ''}</small></span>
+      <span class="rv-d"><span class="${p.precisa > FX.EPS && p.falta <= FX.EPS ? 't-ok' : ''}">${p.precisa > FX.EPS ? (p.falta > FX.EPS ? `falta ${brlc(p.falta)}` : `✓ sobra ${brlc(p.sobra)}`) : '—'}</span></span></div>`).join('') + `<button class="lnk sm" onclick="go('previsao')">Previsão da PJ ›</button>` });
+  // histórico
+  const H = (ST.revisoes || []).slice(0, 8);
+  if (H.length) h += linhaHoje({ k: 'rv-hist', titulo: 'Revisões anteriores', valor: String(ST.revisoes.length),
+    corpo: H.map(r => {
+      const n = (r.sugestoes || []).length, ap = (r.aprovadas || []).length;
+      return kv(`${dm(r.em)} · ${r.origem === 'manual' ? 'nova análise' : 'da semana'}`, !r.ativo ? 'sem orçamento' : r.ok ? '✓ adequado'
+        : rvQtd(n, 'sugestão', 'sugestões') + (r.decidida ? ` · ${ap ? rvQtd(ap, 'aprovada', 'aprovadas') : 'nenhuma aprovada'}` : ''), r.ok ? 't-ok' : '');
+    }).join('') });
+  return h;
+}
+
+// No Hoje: a revisão gravada da semana (neutra; destaque até ser vista)
+function cartaoRevisao() {
+  const r = ST.pfLiberado && (ST.revisoes || [])[0];
+  if (!r) return '';
+  const n = (r.sugestoes || []).length, ap = (r.aprovadas || []).length;
+  let vista = false;
+  try { vista = localStorage.getItem('mk_fluxo_rv_vista') === r.id; } catch (_) {}
+  const sub = !r.ativo ? 'orçamento-base ainda não está em uso' : r.decidida ? (ap ? rvQtd(ap, 'ajuste aprovado', 'ajustes aprovados') : 'nada mudou')
+    : n ? rvQtd(n, 'ajuste sugerido', 'ajustes sugeridos') : '✓ planejamento continua adequado';
+  return `<button class="card rv-card ${!vista && !r.decidida && n ? 'rv-nova' : ''}" onclick="go('revisao')">
+    <span class="hj-n"><b>${r.origem === 'manual' ? 'Análise' : 'Revisão da semana'} · ${dm(r.em)}</b><small class="${r.ativo && !r.decidida && !n ? 't-ok' : ''}">${sub}</small></span></button>`;
+}
+
+function rvMarcar(id, on) { UI.rvSel = Object.assign({}, UI.rvSel, { [id]: !!on }); render(); }
+function formSugestao(id) {
+  const R = dadosRevisao(), s = R.sugestoes.find(x => x.id === id);
+  if (!s || s.linhas.length !== 1) return;
+  abrirModal(`<h2>${esc(s.titulo)}${info(s.detalhe || '')}</h2>
+    <div class="kv"><span>Agora em ${mesCurto(R.mes)}</span><b>${brl(s.atual)}</b></div>
+    <div class="kv"><span>Sugerido</span><b>${brl(s.sugerido)}</b></div>
+    <label class="fl" for="rv-val">Valor só em ${mesCurto(R.mes)}</label>
+    <input class="fi" id="rv-val" inputmode="decimal" value="${valIn(rvValor(s))}" autofocus>
+    <div class="acoes2"><button class="btn sec" onclick="fecharModal()">Cancelar</button><button class="btn" onclick="rvSalvarValor('${esc(id)}')">Usar este valor</button></div>`);
+}
+function rvSalvarValor(id) {
+  const v = FX.parseValor(document.getElementById('rv-val').value);
+  if (!(v >= 0)) { toast('Informe o valor.', true); return; }
+  UI.rvVal = Object.assign({}, UI.rvVal, { [id]: FX.r2(v) });
+  UI.rvSel = Object.assign({}, UI.rvSel, { [id]: true });
+  fecharModal(); render();
+}
+async function rvAprovar() {
+  const R = dadosRevisao(), lista = rvEscolhidas(R), n = lista.length;
+  if (!n) { toast('Marque pelo menos um ajuste.', true); return; }
+  await executar(async () => {
+    await AC.aplicarAjustes(R.mes, lista);
+    await AC.decidirRevisao({ aprovadas: lista.map(s => s.id) });
+    UI.rvSel = {}; UI.rvVal = {};
+  }, `${rvQtd(n, 'ajuste aprovado', 'ajustes aprovados')} · só em ${mesCurto(R.mes)}`);
+}
+async function rvAgoraNao() {
+  await executar(async () => { await AC.decidirRevisao({}); UI.rvSel = {}; UI.rvVal = {}; }, 'Nada foi alterado');
+}
+async function rvNova() {
+  await executar(async () => {
+    await stCarregar();
+    try { await AC.garantirMeses(); } catch (e) { console.warn('[fluxo] garantirMeses', e); }
+    await AC.novaRevisao();
+    UI.rvSel = {}; UI.rvVal = {};
+  }, 'Análise atualizada');
+}
+function rvDesfazer(id) { const mes = dadosRevisao().mes; return executar(() => AC.ajustarLinhaMes(mes, id, null), 'Voltou ao orçamento'); }
+
 // ══ CAIXINHAS ════════════════════════════════════════════
 const FINALIDADE_LABEL = { semanada: 'pagar as despesas variáveis da semana (o que sobrar, você guarda)', fixas: 'contas fixas do mês', faxineira: 'faxina',
   sazonais: 'gastos do ano, guardados todo mês', dividas: 'parcelas de dívidas', cartao: 'assinaturas e fatura do cartão',
@@ -1209,6 +1379,7 @@ function opcoesCliente(p) {
 const itemMenu = (t, d, fn, ico) => `<button class="aj" onclick="${fn}">${ico ? ICO[ico] : ''}<span><b>${t}</b><span>${d}</span></span><i>›</i></button>`;
 function telaMais() {
   return titulo('Mais') + `<div class="card lista">
+    ${itemMenu('Revisão da semana', 'PF + PJ: o que mudou e o que ajustar no mês', "go('revisao')", 'rev')}
     ${itemMenu('Orçamento', 'O que você planeja por mês: contas, semanadas, reservas', "go('orcamento')", 'ajuste')}
     ${itemMenu('Previsão da PJ', 'Agendado na PJ × o que o orçamento precisa, 4 meses', "go('previsao')", 'prev')}
     ${itemMenu('Plano do mês', 'Cada item do mês: previsto, feito e o que falta', "go('plano')", 'plano')}

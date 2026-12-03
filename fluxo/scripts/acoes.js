@@ -314,6 +314,66 @@ const AC = (function () {
     return _gravarOrc(o);
   }
 
+  // ── ASSISTENTE: revisão da semana (assistente.js) ────────
+  // A revisão é calculada na hora (AS.revisao); o histórico fica em
+  // configuracoes.fluxo_revisoes (uma por semana + as "nova análise").
+  function _estadoAS() {
+    const cfg = ST.cfg || FX_MODELO.config;
+    const orc = cfg.orcamento || rascunhoOrcamento(_mesAtual()).orc;
+    return { orc, ativo: !!(cfg.orcamento && cfg.orcamento.ativoDesde), cfg, contas: ST.contas, movs: stMovs(), itens: ST.itens, hoje: stHoje() };
+  }
+  function revisaoAgora() { return AS.revisao(_estadoAS(), { anterior: AS.anterior(ST.revisoes, stHoje()) }); }
+  function simularRevisao(lista) { return AS.simular(_estadoAS(), lista); }
+  async function _gravarRevisao(origem) {
+    const R = revisaoAgora();
+    const reg = Object.assign(AS.registro(R), { id: stId('rv'), em: stHoje(), semana: AS.segunda(stHoje()), origem, aprovadas: [], decidida: false });
+    await stSalvarRevisoes([reg].concat(ST.revisoes || []).slice(0, 26));
+    stLog('revisao', 'configuracoes', 'fluxo_revisoes', { id: reg.id, origem, sugestoes: reg.sugestoes.length });
+    return reg;
+  }
+  // Toda segunda: a primeira abertura da semana grava a revisão (site estático)
+  async function garantirRevisao() {
+    // só com tudo carregado (números certos e o histórico lido do banco)
+    if (!ST.pfLiberado || !ST.contas.length || ST.migracaoOk === false || ST.erroCarga || !ST.revisoesOk) return null;
+    const seg = AS.segunda(stHoje());
+    if ((ST.revisoes || []).some(r => r.semana === seg)) return null;
+    return _gravarRevisao('semanal');
+  }
+  async function novaRevisao() { return _gravarRevisao('manual'); }
+  // Aprovou / "agora não" na revisão mais recente
+  async function decidirRevisao(dados) {
+    const lista = (ST.revisoes || []).slice();
+    if (!lista.length) return null;
+    const r = Object.assign({}, lista[0], { decidida: true, decididaEm: stHoje() });
+    if (dados && dados.aprovadas) r.aprovadas = Array.from(new Set((r.aprovadas || []).concat(dados.aprovadas)));
+    lista[0] = r;
+    await stSalvarRevisoes(lista);
+    return r;
+  }
+  // Aprovar ajustes: só no mês (orc.ajustes), uma gravação e um sincronismo.
+  // Igual ao orçamento-base = tira o ajuste (volta ao orçamento).
+  async function aplicarAjustes(mes, lista) {
+    const orc = _clone(_orc());
+    if (!ORC.ativo(Object.assign({}, ST.cfg, { orcamento: orc }), mes)) throw _erro('O orçamento-base não está em uso neste mês.');
+    const p = stPlano(mes);
+    if (p && p.status === 'fechado') throw _erro('Este mês está fechado. Reabra o planejamento para editar.');
+    orc.ajustes = orc.ajustes || {};
+    const doMes = orc.ajustes[mes] = orc.ajustes[mes] || {};
+    (lista || []).forEach(s => s.linhas.forEach(L => {
+      const l = ORC.linha(orc, L.id);
+      if (!l) throw _erro('Linha do orçamento não encontrada.');
+      const v = r2(FX.num(L.valor));
+      if (!(v >= 0)) throw _erro('Valor inválido.');
+      if (Math.abs(v - ORC.mensal(l)) <= FX.EPS) delete doMes[L.id];
+      else doMes[L.id] = { valor: v, origem: 'assistente', regra: s.regraAjuste || s.regra || '', motivo: s.motivo || '', em: stHoje() };
+    }));
+    if (!Object.keys(doMes).length) delete orc.ajustes[mes];
+    await _gravarOrc(orc);
+    const sync = await sincronizarMes(mes);
+    stLog('assistente-aprovar', 'cfg', 'orcamento', { mes, ajustes: (lista || []).map(s => ({ id: s.id, linhas: s.linhas })) });
+    return { mes, sync };
+  }
+
   async function salvarItem(dados) {
     const mes = dados.mes;
     if (mes !== 'modelo') _planoAberto(mes);
@@ -1051,7 +1111,8 @@ const AC = (function () {
     fecharMes, reabrirMes, transferir, executarAporte, pagarFatura, registrarGasto, pagarItem, pagarProlabore,
     registrarEntradaPF, confirmarRecebimento, conciliar, prepararExtrato, aplicarExtrato,
     salvarConta, salvarDivida, salvarConfig, classificar, excluirTransferencia, criarContaFixa,
-    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho };
+    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho,
+    revisaoAgora, simularRevisao, garantirRevisao, novaRevisao, decidirRevisao, aplicarAjustes };
 })();
 
 if (typeof module !== 'undefined') module.exports = AC;

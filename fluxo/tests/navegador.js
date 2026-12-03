@@ -184,7 +184,7 @@ const titulo = t => console.log('\n■ ' + t);
     await telaOk('Conferir com o banco', true, 'conciliar');
     check('barra inferior marca "Mais" na tela Conferir', await b.js(`document.querySelector('#tabs button[data-tab="mais"]').classList.contains('on')`));
     await b.foto(path.join(SAIDA, 'celular-conciliar.png'), true);
-    for (const [k, alvo] of [[1, 'orcamento'], [2, 'previsao'], [3, 'plano'], [4, 'calendario'], [5, 'movs'], [6, 'conciliar'], [7, 'caixinhas'], [8, 'dividas'], [9, 'analises'], [10, 'plano']]) {
+    for (const [k, alvo] of [[1, 'revisao'], [2, 'orcamento'], [3, 'previsao'], [4, 'plano'], [5, 'calendario'], [6, 'movs'], [7, 'conciliar'], [8, 'caixinhas'], [9, 'dividas'], [10, 'analises'], [11, 'plano']]) {
       await tocar('#tabs button[data-tab="mais"]', true);
       r = await tocar(`#view .card.lista .aj:nth-child(${k})`, true);
       check(`Mais › item ${k} por toque`, r.ok, r.motivo);
@@ -300,9 +300,40 @@ const titulo = t => console.log('\n■ ' + t);
       await b.js(`document.getElementById('toast').innerText`));
     await b.foto(path.join(SAIDA, 'celular-semanada-estourou.png'));
 
+    titulo('Revisão da semana (orçamento-base em uso)');
+    await b.js(`(async () => { const mes = stHoje().slice(0, 7); const { orc, mapa } = AC.rascunhoOrcamento(mes);
+      await AC.ativarOrcamento(mes, Object.assign({}, orc, { mapaModelo: mapa })); await AC.novaRevisao(); UI.aberto = {}; UI.ent = 'PF'; go('inicio'); })()`);
+    await espera(150);
+    check('Hoje: cartão da revisão', await visivel('.rv-card'));
+    check('Hoje com o cartão: no máximo uma caixa de atenção', (await b.js(`document.querySelectorAll('#view .atc').length`)) <= 1);
+    r = await tocar('.rv-card', true);
+    check('tocar no cartão abre a revisão', r.ok, r.motivo);
+    await telaOk('Revisão da semana', true, 'revisao');
+    check('barra inferior marca "Hoje" na revisão', await b.js(`document.querySelector('#tabs button[data-tab="inicio"]').classList.contains('on')`));
+    check('Revisão: nada estimado', await b.js(`!/estimad/i.test(document.getElementById('view').innerText)`));
+    check('Revisão: PJ e PF no topo + Nova análise', await b.js(`(() => { const t = document.querySelector('#view .hero').innerText; return t.includes('PJ fecha com') && t.includes('PF fecha com') && t.includes('Nova análise'); })()`));
+    await b.foto(path.join(SAIDA, 'celular-revisao.png'), true);
+    const nSug = await b.js(`document.querySelectorAll('#view .rv-s').length`);
+    if (nSug) {
+      const marcadas = await b.js(`document.querySelectorAll('#view .rv-s input:checked').length`);
+      r = await tocar('#view .rv-s input', true);
+      check('Revisão: marcar/desmarcar um ajuste por toque', r.ok && (await b.js(`document.querySelectorAll('#view .rv-s input:checked').length`)) !== marcadas, r.motivo);
+      if (!(await b.js(`document.querySelectorAll('#view .rv-s input:checked').length`))) await tocar('#view .rv-s input', true);
+      r = await tocar('#view .rv-sug .acoes2 .btn:not(.sec)', true);
+      await espera(400);
+      check('Revisão: aprovar por toque grava só no mês', r.ok && (await b.js(`/aprovad/.test(document.getElementById('toast').innerText) && Object.keys((ST.cfg.orcamento.ajustes || {})[stHoje().slice(0, 7)] || {}).length > 0`)),
+        r.motivo || await b.js(`document.getElementById('toast').innerText`));
+    } else check('Revisão sem ajustes: "continua adequado" ou "fecha o mês"', await b.js(`/continua adequado|Fecha o mês/.test(document.querySelector('#view .hero').innerText)`));
+    r = await tocar('#view details.hj > summary', true);
+    check('Revisão: detalhes abrem por toque', r.ok && (await b.js(`document.querySelector('#view details.hj').open`)), r.motivo);
+    await b.js(`document.querySelectorAll('#view details.hj').forEach(d => { d.open = true; })`); await espera(60);
+    check('Revisão aberta: sem rolagem horizontal', await semOverflow());
+    await b.foto(path.join(SAIDA, 'celular-revisao-aberta.png'), true);
+    await b.js(`UI.aberto={};go('inicio')`);
+
     titulo('Tablet / celular deitado (800×600)');
     await b.tela(800, 600, true);
-    for (const id of ['inicio', 'distribuir', 'gastos', 'reservas', 'previsao', 'plano', 'conciliar']) { await b.js(`go('${id}')`); check(`${id}: sem rolagem horizontal`, await semOverflow()); }
+    for (const id of ['inicio', 'revisao', 'distribuir', 'gastos', 'reservas', 'previsao', 'plano', 'conciliar']) { await b.js(`go('${id}')`); check(`${id}: sem rolagem horizontal`, await semOverflow()); }
 
     // ── COMPUTADOR ────────────────────────────────────────
     titulo('Computador (1366×800): menu lateral esquerdo');
@@ -317,7 +348,7 @@ const titulo = t => console.log('\n■ ' + t);
     check('Distribuir no computador: destinos já abertos', await b.js(`[...document.querySelectorAll('details.dest')].every(d => d.open)`));
     await b.js(`go('inicio')`);
     const ids = await b.js(`[...document.querySelectorAll('#lateral .lat-nav button[data-tab]')].map(x => x.dataset.tab)`);
-    check('menu lateral tem todas as seções', ['inicio', 'distribuir', 'previsao', 'orcamento', 'plano', 'calendario', 'gastos', 'reservas', 'caixinhas', 'movs', 'conciliar', 'dividas', 'analises', 'ajustes'].every(i => ids.includes(i)), ids.join(','));
+    check('menu lateral tem todas as seções', ['inicio', 'revisao', 'distribuir', 'previsao', 'orcamento', 'plano', 'calendario', 'gastos', 'reservas', 'caixinhas', 'movs', 'conciliar', 'dividas', 'analises', 'ajustes'].every(i => ids.includes(i)), ids.join(','));
     for (const id of ids) {
       r = await tocar(`#lateral button[data-tab="${id}"]`, false);
       check(`clique em "${id}"`, r.ok, r.motivo);

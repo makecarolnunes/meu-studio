@@ -702,3 +702,29 @@ details.hj + .hj-li, .hj-li + details.hj, .hj-li + .hj-li { border-top: 1px soli
 .pv-media { padding-bottom: 8px; }
 .pv-nw { white-space: nowrap; }
 .pv-hero .pv-bar { margin: 14px 0 8px; }
+
+/* ── Revisão da semana (etapa 5) ─────────────────────────── */
+.rv-hero .row { align-items: flex-start; }
+.rv-ok-t { font-size: 1.35rem; letter-spacing: -.015em; }
+.rv-sug h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.rv-sug h3 .muted { font-weight: 500; }
+.rv-s, .rv-a { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; padding: 11px 0; border-top: 1px solid var(--border); }
+.rv-a { grid-template-columns: minmax(0, 1fr) auto; }
+.rv-sug h3 + .rv-s, .hj-d > .rv-a:first-child { border-top: 0; }
+.rv-s input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--brand); cursor: pointer; }
+.rv-m { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; cursor: pointer; }
+.rv-a .rv-m { cursor: default; }
+.rv-m b { font-size: .9rem; font-weight: 650; }
+.rv-m small { font-size: .78rem; color: var(--text-muted); margin-top: 1px; line-height: 1.35; }
+.rv-s.off .rv-m b, .rv-s.off .rv-d > span { color: var(--text-muted); }
+.rv-d { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.rv-d > span { font-size: .9rem; font-weight: 700; white-space: nowrap; }
+.rv-d .lnk { font-size: .76rem; padding: 4px 0 0; }
+.rv-dep { border-top: 1px solid var(--border); margin-top: 2px; }
+.rv-dep .sub-t { margin-top: 12px; }
+.rv-prot { padding-top: 4px; }
+.acoes2.um { grid-template-columns: 1fr; }
+.rv-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 13px 16px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.rv-card::after { content: "›"; color: var(--text-subtle); font-size: 1.1rem; }
+.rv-card.rv-nova { box-shadow: inset 4px 0 0 var(--brand); }
+.rv-det .lnk.sm { margin-top: 4px; }

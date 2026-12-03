@@ -23,6 +23,8 @@ async function recarregar() {
       const criados = feitos.filter(f => f.acao === 'criado').map(f => nomeMes(f.mes));
       if (criados.length) toast('Planejamento criado: ' + criados.join(', '));
     } catch (e) { console.warn('[fluxo] garantirMeses', e); }
+    // toda segunda: a primeira abertura da semana grava a revisão (assistente.js)
+    try { await AC.garantirRevisao(); } catch (e) { console.warn('[fluxo] garantirRevisao', e); }
   }
   finally { document.body.classList.remove('carregando'); render(); }
 }

@@ -15,6 +15,7 @@ const ST = {
   // lançamentos existentes
   entries: [], saidas: [], entradasPF: [], saidasPF: [],
   cfg: null,
+  revisoes: [],           // histórico da revisão da semana (configuracoes.fluxo_revisoes, mais nova primeiro)
   pfLiberado: false,      // PF tem login próprio (mk_session_pessoal)
   usuario: '',
   migracaoOk: null,       // false = tabelas fin_* ainda não existem
@@ -31,7 +32,7 @@ function stHoje() {
 }
 function stId(prefixo) { return (prefixo || 'fx') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
-function stInvalidar() { ST._movs = null; }
+function stInvalidar() { ST._movs = null; ST._rv = null; }
 
 function stMovs() {
   if (!ST._movs) {
@@ -60,7 +61,7 @@ function stPlano(mes) { return ST.planos.find(p => p.mes === mes) || null; }
 function stCarregarCache() {
   try {
     const c = JSON.parse(localStorage.getItem(ST_CACHE) || 'null');
-    if (c) ['contas', 'transferencias', 'planos', 'itens', 'dividas', 'dividaSaldos', 'conciliacoes', 'meta', 'cfg']
+    if (c) ['contas', 'transferencias', 'planos', 'itens', 'dividas', 'dividaSaldos', 'conciliacoes', 'meta', 'cfg', 'revisoes']
       .forEach(k => { if (c[k] != null) ST[k] = c[k]; });
   } catch (_) {}
   try { ST.entries = JSON.parse(localStorage.getItem('mk_entries') || '[]'); } catch (_) {}
@@ -75,7 +76,7 @@ function stSalvarCache() {
   try {
     localStorage.setItem(ST_CACHE, JSON.stringify({
       contas: ST.contas, transferencias: ST.transferencias, planos: ST.planos, itens: ST.itens,
-      dividas: ST.dividas, dividaSaldos: ST.dividaSaldos, conciliacoes: ST.conciliacoes, meta: ST.meta, cfg: ST.cfg,
+      dividas: ST.dividas, dividaSaldos: ST.dividaSaldos, conciliacoes: ST.conciliacoes, meta: ST.meta, cfg: ST.cfg, revisoes: ST.revisoes,
     }));
   } catch (_) {}
 }
@@ -118,6 +119,11 @@ async function stCarregar() {
     ST.cfg = raw ? JSON.parse(raw) : null;
     if (ST.cfg && ST.migracaoOk && stAtualizarCfg(ST.cfg)) await DB.config.set('fluxo_config', JSON.stringify(ST.cfg));
   } catch (_) { /* sem config ainda */ }
+  try {
+    const rv = await DB.config.get('fluxo_revisoes');
+    ST.revisoes = rv ? JSON.parse(rv) : [];
+    ST.revisoesOk = true;
+  } catch (_) { ST.revisoesOk = false; }
   // mesma lista de categorias no Financeiro (shared/js/categorias.js)
   if (window.CATEGORIAS) CATEGORIAS.guardar(ST.cfg || FX_MODELO.config);
 
@@ -255,6 +261,13 @@ async function stSalvarCfg(cfg) {
   if (typeof window !== 'undefined' && window.CATEGORIAS) CATEGORIAS.guardar(cfg);
   stLog('config', 'configuracoes', 'fluxo_config', { antes, depois: cfg });
   stInvalidar(); stSalvarCache();
+}
+
+// Histórico da revisão da semana (chave própria: não pesa na config)
+async function stSalvarRevisoes(lista) {
+  await DB.config.set('fluxo_revisoes', JSON.stringify(lista));
+  ST.revisoes = lista;
+  stSalvarCache();
 }
 
 // ── GRAVAÇÃO (lançamentos existentes — via APIs já usadas pelos módulos) ──
