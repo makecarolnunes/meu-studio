@@ -228,6 +228,72 @@ const FX_MODELO = {
     // PJ › semana 4 (P20)
     { entidade: 'PJ', tipo: 'aporte', dia: 23, descricao: 'Semanada — semana 4', valor: 250, caixinha: 'pj_semanada' },
   ],
+
+  // ── ORÇAMENTO-BASE (orcamento.js) — decisões da Carol em 02/12/2026 ──
+  // Grupo = uma caixinha (ou pró-labore / direto da conta). Linha = composição.
+  // O total de cada caixinha é a SOMA das linhas (nunca digitado).
+  // Na primeira vez, ORC.doModelo junta esta semente com o modelo que já
+  // está no banco (valores e contas que ela editou continuam valendo).
+  orcamento: {
+    versao: 1,
+    ativoDesde: '',              // '' = rascunho; 'YYYY-MM' = gera o plano a partir desse mês
+    receitaMediaPJ: 7120.25,     // RAIO X PJ › entradas médias (até existir a previsão pelo histórico)
+    folgaRef: 0.2,               // margem de 20% da consultoria: só referência, nunca obrigação
+    grupos: [
+      { id: 'pf_fixas',      entidade: 'PF', nome: 'Fixas', modo: 'contas', finalidade: 'fixas', dia: 1 },
+      { id: 'pf_faxineira',  entidade: 'PF', nome: 'Faxineira', modo: 'contas', finalidade: 'faxineira', dia: 15 },
+      { id: 'pf_variaveis',  entidade: 'PF', nome: 'Variáveis (semanada)', modo: 'semanada', finalidade: 'semanada' },
+      { id: 'pf_sazonais',   entidade: 'PF', nome: 'Sazonais', modo: 'reserva', finalidade: 'sazonais', dia: 15 },
+      { id: 'pf_dividas',    entidade: 'PF', nome: 'Dívidas', modo: 'contas', finalidade: 'dividas', dia: 15 },
+      { id: 'pj_prolabore',  entidade: 'PJ', nome: 'Pró-labore', modo: 'prolabore' },
+      { id: 'pj_diretos',    entidade: 'PJ', nome: 'Direto da conta', modo: 'direto' },
+      { id: 'pj_semanada',   entidade: 'PJ', nome: 'Semanada (deslocamento e alimentação)', modo: 'semanada', finalidade: 'semanada' },
+      { id: 'pj_reposicao',  entidade: 'PJ', nome: 'Reposição', modo: 'reserva', finalidade: 'reposicao', dia: 16 },
+      { id: 'pj_assinaturas',entidade: 'PJ', nome: 'Assinaturas no cartão', modo: 'contas', finalidade: 'cartao', dia: 1 },
+      { id: 'pj_cursos',     entidade: 'PJ', nome: 'Cursos e investimentos', modo: 'reserva', finalidade: 'cursos', dia: 16 },
+      { id: 'pj_mei',        entidade: 'PJ', nome: 'MEI', modo: 'contas', finalidade: 'mei', dia: 16 },
+    ],
+    linhas: [
+      // Fotografia › fixas (Médico saiu daqui: virou "Médicos" nas Sazonais)
+      { id: 'pf_gas',        grupoId: 'pf_fixas', nome: 'Gás', categoria: 'Gás', valor: 150, freq: 'mensal', dia: 5 },
+      { id: 'pf_telefone',   grupoId: 'pf_fixas', nome: 'Telefone', categoria: 'Telefone', valor: 65, freq: 'mensal', dia: 7 },
+      { id: 'pf_luz',        grupoId: 'pf_fixas', nome: 'Luz', categoria: 'Luz', valor: 250, freq: 'mensal', dia: 10 },
+      { id: 'pf_academia',   grupoId: 'pf_fixas', nome: 'Academia e Jiu', categoria: 'Academia e Jiu', valor: 380, freq: 'mensal', dia: 10 },
+      { id: 'pf_assin',      grupoId: 'pf_fixas', nome: 'Assinaturas', categoria: 'Assinaturas', valor: 100, freq: 'mensal', dia: 10 },
+      { id: 'pf_faxineira',  grupoId: 'pf_faxineira', nome: 'Faxineira', categoria: 'Faxineira', valor: 250, freq: 'mensal', dia: 15 },
+      // Variáveis: R$ 1.500/mês = semanada de R$ 375
+      { id: 'pf_gatos',      grupoId: 'pf_variaveis', nome: 'Gatos', categoria: 'Gatos', valor: 250, freq: 'mensal' },
+      { id: 'pf_mercado',    grupoId: 'pf_variaveis', nome: 'Mercado', categoria: 'Mercado', valor: 300, freq: 'mensal' },
+      { id: 'pf_delivery',   grupoId: 'pf_variaveis', nome: 'Delivery', categoria: 'Delivery', valor: 350, freq: 'mensal' },
+      { id: 'pf_transporte', grupoId: 'pf_variaveis', nome: 'Transporte', categoria: 'Transporte', valor: 300, freq: 'mensal' },
+      { id: 'pf_medicament', grupoId: 'pf_variaveis', nome: 'Medicamentos', categoria: 'Medicamentos', valor: 300, freq: 'mensal' },
+      // Sazonais (valor do período). Médicos: R$ 300 por trimestre = R$ 1.200/ano = R$ 100/mês
+      { id: 'pf_roupas',     grupoId: 'pf_sazonais', nome: 'Roupas', categoria: 'Roupas', valor: 3000, freq: 'anual' },
+      { id: 'pf_cosmeticos', grupoId: 'pf_sazonais', nome: 'Cosméticos', categoria: 'Cosméticos', valor: 1000, freq: 'anual' },
+      { id: 'pf_presentes',  grupoId: 'pf_sazonais', nome: 'Presentes', categoria: 'Presentes', valor: 1500, freq: 'anual' },
+      { id: 'pf_casa',       grupoId: 'pf_sazonais', nome: 'Despesas da casa', categoria: 'Despesas da casa', valor: 1200, freq: 'anual' },
+      { id: 'pf_estetica',   grupoId: 'pf_sazonais', nome: 'Procedimento estético', categoria: 'Procedimento estético', valor: 1500, freq: 'anual' },
+      { id: 'pf_medicos',    grupoId: 'pf_sazonais', nome: 'Médicos', categoria: 'Médicos', valor: 300, freq: 'trimestral' },
+      { id: 'pf_consult',    grupoId: 'pf_sazonais', nome: 'Consultoria financeira', categoria: 'Consultoria financeira', valor: 1750, freq: 'anual',
+        pagar: { valor: 350, dia: 15, parcelas: 5, mesInicio: '2026-11' } },   // 1/5 em nov/26
+      { id: 'pf_viagem',     grupoId: 'pf_sazonais', nome: 'Viagem', categoria: 'Viagem', valor: 5000, freq: 'anual' },
+      // Dívidas: Pole Dance = 12 × R$ 361 de nov/2026 a out/2027
+      { id: 'pf_pole',       grupoId: 'pf_dividas', nome: 'Pole Dance — parcela', categoria: 'Dívidas', valor: 361, freq: 'mensal', dia: 15,
+        mesInicio: '2026-11', parcelas: 12, divida: 'pole dance' },
+      // PJ (RAIO X PJ + Acompanhamento mensal)
+      { id: 'pj_pro1',       grupoId: 'pj_prolabore', nome: 'Pró-labore — 1ª parcela', valor: 2000, freq: 'mensal', dia: 1 },
+      { id: 'pj_pro2',       grupoId: 'pj_prolabore', nome: 'Pró-labore — 2ª parcela', valor: 2755, freq: 'mensal', dia: 15 },
+      { id: 'pj_curso',      grupoId: 'pj_diretos', nome: 'Curso (mensalidade)', categoria: 'Cursos', valor: 97, freq: 'mensal', dia: 1 },
+      { id: 'pj_desloc',     grupoId: 'pj_semanada', nome: 'Deslocamento', categoria: 'Deslocamento', valor: 600, freq: 'mensal' },
+      { id: 'pj_alim',       grupoId: 'pj_semanada', nome: 'Alimentação trabalho', categoria: 'Alimentação trabalho', valor: 400, freq: 'mensal' },
+      { id: 'pj_repos',      grupoId: 'pj_reposicao', nome: 'Reposição', categoria: 'Reposição', valor: 400, freq: 'mensal' },
+      { id: 'pj_canva',      grupoId: 'pj_assinaturas', nome: 'Canva', categoria: 'Assinaturas', valor: 290, freq: 'anual' },
+      { id: 'pj_ia',         grupoId: 'pj_assinaturas', nome: 'Claude / ChatGPT', categoria: 'Assinaturas', valor: 221, freq: 'mensal' },
+      { id: 'pj_aperf',      grupoId: 'pj_cursos', nome: 'Curso e aperfeiçoamento', categoria: 'Cursos', valor: 1500, freq: 'anual' },
+      { id: 'pj_invest',     grupoId: 'pj_cursos', nome: 'Investimentos', categoria: 'Investimentos', valor: 5000, freq: 'anual' },
+      { id: 'pj_das',        grupoId: 'pj_mei', nome: 'DAS MEI', categoria: 'DAS', valor: 81, freq: 'mensal', dia: 20 },
+    ],
+  },
 };
 
 if (typeof module !== 'undefined') module.exports = FX_MODELO;

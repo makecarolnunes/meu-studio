@@ -42,6 +42,7 @@ const ICO = {
 // grupo = seção do menu lateral (a sequência Planejar → Acompanhar → Conciliar)
 const NAV = [
   { id: 'inicio',    rot: 'Hoje',                 ico: 'casa',    grupo: '' },
+  { id: 'orcamento', rot: 'Orçamento',            ico: 'ajuste',  grupo: 'Planejar e distribuir' },
   { id: 'plano',     rot: 'Plano do mês',         ico: 'plano',   grupo: 'Planejar e distribuir' },
   { id: 'calendario', rot: 'Calendário',          ico: 'cal',     grupo: 'Planejar e distribuir' },
   { id: 'caixinhas', rot: 'Caixinhas',            ico: 'caixa',   grupo: 'Gastar e acompanhar' },
@@ -57,7 +58,7 @@ const NAV_BAIXO = [
   { id: 'plano', rot: 'Plano', ico: 'plano', inclui: ['calendario'] },
   { id: 'caixinhas', rot: 'Caixinhas', ico: 'caixa' },
   { id: 'movs', rot: 'Movimentos', ico: 'setas', inclui: ['conciliar'] },
-  { id: 'mais', rot: 'Mais', ico: 'mais', inclui: ['dividas', 'analises', 'ajustes'] },
+  { id: 'mais', rot: 'Mais', ico: 'mais', inclui: ['dividas', 'analises', 'ajustes', 'orcamento'] },
 ];
 
 function renderNav() {

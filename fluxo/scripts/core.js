@@ -645,8 +645,7 @@ const FX = (function () {
     const todos0 = itensDoMes(ctx.itens, mes0, movs, hoje, cfg);
     let itens1 = ctx.itens.filter(i => i.mes === mes1), previa = false;
     if (!itens1.length) {
-      let n = 0;
-      itens1 = copiarItens(ctx.itens.filter(i => i.mes === 'modelo'), mes1, 'previa', () => 'previa_' + (n++));
+      itens1 = previaItens(ctx.itens, mes1, cfg, ctx.contas);
       previa = itens1.length > 0;
     }
     const itensC1 = ctx.itens.filter(i => i.mes !== mes1).concat(itens1);
@@ -932,7 +931,7 @@ const FX = (function () {
       let its = [], fonte = 'plano';
       if (antes) fonte = 'antes';
       else if (comPlano.has(mm)) its = itens.filter(i => i.mes === mm && aporte(i));
-      else { fonte = 'modelo'; its = itens.filter(i => i.mes === 'modelo' && !i.avulso && vigente(i, mm) && aporte(i)); }
+      else { fonte = 'modelo'; its = previaItens(itens, mm, cfg, ctx.contas).filter(aporte); }
       const meta = its.reduce((t, i) => t + num(i.valor), 0);
       // só o que já tinha dia para acontecer (nada vira "atrasado" antes da data)
       const metaVencida = its.filter(i => dataDoDia(mm, i.dia) <= hoje).reduce((t, i) => t + num(i.valor), 0);
@@ -1175,6 +1174,15 @@ const FX = (function () {
       mesInicio: i.mesInicio || null, mesFim: i.mesFim || null, parcelas: i.parcelas || null,
       origemItemId: i.mes === 'modelo' ? i.id : (i.origemItemId || null),
     }));
+  }
+  // Mês sem plano: prévia (nada gravado). Orçamento-base ativo → gerado dele
+  // (orcamento.js); senão, cópia do modelo.
+  function previaItens(itens, mes, cfg, contas) {
+    let n = 0;
+    if (typeof ORC !== 'undefined' && ORC.ativo(cfg, mes))
+      return ORC.gerarItensMes(cfg.orcamento, mes, cfg, contas || []).map(g => Object.assign({ id: 'previa_' + (n++), planoId: 'previa', mes,
+        dispensado: false, reprogramadoPara: null, avulso: false, obs: '', origemItemId: 'orc:' + g.chave }, g));
+    return copiarItens(itens.filter(i => i.mes === 'modelo'), mes, 'previa', () => 'previa_' + (n++));
   }
   function difMeses(a, b) { const [ya, ma] = a.split('-').map(Number), [yb, mb] = b.split('-').map(Number); return (ya - yb) * 12 + (ma - mb); }
   // "Consultoria financeira (2/5)" — número da parcela calculado pelo mês
@@ -1422,7 +1430,7 @@ const FX = (function () {
     realizadoDoItem, statusItem, PENDENTE, itensDoMes, recebidoPF, consomeConta, distribuicoesPF, modoCaixinha, aporteOpcional, necessidades, entradasPrevistas, linhaDoTempo, ponteProlabore, quadroMes, eventosCalendario, calendario,
     resumo, caixinha, composicao, semanadas, atendimentosPorData, receitaMaquiagem, divida,
     semanaFoco, metasCaixinhas, painelMes, proximasAcoes, hashRef, cicloAno, caixinhaAnual, anoCaixinha,
-    casarExtrato, refExtrato, analiseMes, historico, copiarItens, checarPlano,
+    casarExtrato, refExtrato, analiseMes, historico, copiarItens, previaItens, checarPlano,
     vigente, difMeses, nomeItem, semAcento, grupoDaCategoria, finalidadeDaCategoria, caixinhaDaCategoria,
     itemCompativel, automatizar, chaveExtrato, paresEstorno, tokensNome, candidatosRecebimento, sugerirCategoria, tipoInterno, regraAprendida,
     resumoDividas, simularDividas,

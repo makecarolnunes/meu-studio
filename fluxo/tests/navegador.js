@@ -170,7 +170,7 @@ const titulo = t => console.log('\n■ ' + t);
     await telaOk('Conferir com o banco', true, 'conciliar');
     check('barra inferior marca "Movimentos" na tela Conferir', await b.js(`document.querySelector('#tabs button[data-tab="movs"]').classList.contains('on')`));
     await b.foto(path.join(SAIDA, 'celular-conciliar.png'), true);
-    for (const [k, alvo] of [[1, 'calendario'], [2, 'conciliar'], [3, 'dividas'], [4, 'analises'], [5, 'plano']]) {
+    for (const [k, alvo] of [[1, 'orcamento'], [2, 'calendario'], [3, 'conciliar'], [4, 'dividas'], [5, 'analises'], [6, 'plano']]) {
       await tocar('#tabs button[data-tab="mais"]', true);
       r = await tocar(`#view .card.lista .aj:nth-child(${k})`, true);
       check(`Mais › item ${k} por toque`, r.ok, r.motivo);

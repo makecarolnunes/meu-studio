@@ -151,6 +151,7 @@ function acDispensar(id) {
 // ── ITEM DO PLANO (criar/editar) ─────────────────────────
 function formItem(id) {
   const i = id ? stItem(id) : null;
+  if (i && String(i.origemItemId || '').startsWith('orc:') && ORC.ativo(ST.cfg, i.mes)) return formItemOrc(i, i.origemItemId.slice(4));
   const mes = i ? i.mes : (UI.modelo ? 'modelo' : UI.mes);
   if (mes !== 'modelo' && !stPlano(mes)) return toast('Crie o planejamento do mês primeiro.', true);
   const ent = i ? i.entidade : UI.ent;
@@ -762,4 +763,129 @@ function sairPF() {
   localStorage.setItem('mk_fluxo_pf_bloqueado', '1');   // admin: esconde a PF neste aparelho até "Entrar no pessoal"
   ST.pfLiberado = false; ST.entradasPF = []; ST.saidasPF = []; stInvalidar();
   UI.ent = 'PJ'; render(); toast('Pessoal bloqueado neste aparelho');
+}
+
+// ── ORÇAMENTO-BASE ───────────────────────────────────────
+// Linha: "Mudar de vez" (orçamento + meses abertos daqui em diante) ·
+// "Só em <mês>" / pausar (ajuste do mês, o orçamento-base não muda) ·
+// desativar · excluir. O efeito na sobra aparece antes de salvar.
+function formLinha(id, grupoId) {
+  const orc = ST.cfg.orcamento;
+  const l = id ? ORC.linha(orc, id) : null;
+  const g = ORC.grupo(orc, l ? l.grupoId : grupoId);
+  if (!g) return toast('Grupo não encontrado.', true);
+  const mes = UI.mes < orc.ativoDesde ? orc.ativoDesde : UI.mes, mesC = nomeMesC(mes);
+  const est = l ? ORC.estadoNoMes(orc, l, mes) : 'ativa';
+  const aj = l ? ORC.ajusteDe(orc, mes, l.id) : null;
+  const fechado = (stPlano(mes) || {}).status === 'fechado';
+  const temDia = ['contas', 'direto', 'prolabore', 'receita'].includes(g.modo);
+  const temFreq = ['contas', 'reserva'].includes(g.modo);
+  const freq = l ? l.freq || 'mensal' : (g.modo === 'reserva' ? 'anual' : 'mensal');
+  window._ol = { id, grupoId: g.id, mes };
+  abrirModal(`<h2>${l ? esc(l.nome) : 'Nova linha'} <small class="muted">· ${esc(g.nome)}</small></h2>
+    ${aj ? `<div class="nota-sm t-alerta">${aj.pausado ? `Pausada em ${mesC}` : `Em ${mesC}: ${brl(aj.valor)} (só neste mês)`}</div>` : ''}
+    ${campo('Nome', `<input class="fi" id="ol-nome" value="${esc(l ? l.nome : '')}" placeholder="Ex.: Internet">`)}
+    <div class="two">${campo('Valor', inValor('ol-valor', l ? l.valor : ''))}
+      ${temFreq ? campo('Por', `<select class="fi" id="ol-freq" onchange="olEfeito()">${['mensal', 'trimestral', 'anual'].map(f =>
+        `<option value="${f}" ${freq === f ? 'selected' : ''}>${ORC.FREQ_ROT[f]}</option>`).join('')}</select>`) : ''}</div>
+    ${temDia || g.modo !== 'prolabore' ? `<div class="two">${temDia ? campo('Dia de pagar', `<input class="fi" type="number" min="1" max="31" id="ol-dia" value="${l && l.dia || ''}" placeholder="sem data">`) : ''}
+      ${g.modo !== 'prolabore' ? campo('Categoria', `<select class="fi" id="ol-cat">${optCategorias(g.entidade, l ? l.categoria : '')}</select>`) : ''}</div>` : ''}
+    <details class="pg-det" ${l && (l.mesInicio || l.parcelas || l.mesFim) ? 'open' : ''}><summary>Começo, fim e parcelas</summary>
+      <div class="two">${campo('Começa em', `<input class="fi" type="month" id="ol-ini" value="${l && l.mesInicio || ''}" onchange="olEfeito()">`)}
+        ${campo('Parcelas', `<input class="fi" type="number" min="0" id="ol-parc" value="${l && l.parcelas || ''}" placeholder="—" oninput="olEfeito()">`)}</div>
+      ${campo('Termina em', `<input class="fi" type="month" id="ol-fim" value="${l && l.mesFim || ''}" onchange="olEfeito()">`)}
+    </details>
+    <div class="orc-efeito" id="ol-efeito"></div>
+    ${fechado ? `<div class="aviso sm">${nomeMes(mes)} está fechado: só a mudança de vez (nos próximos meses).</div>` : ''}
+    <button class="btn" onclick="acLinha('vez')">${l ? 'Mudar de vez' : 'Adicionar ao orçamento'}</button>
+    ${l && !fechado && est !== 'desativada' ? `<button class="btn ghost" onclick="acLinha('mes')">Só em ${mesC}</button>` : ''}
+    ${l ? `<div class="orc-mais">
+      ${!fechado && (est === 'pausada' || est === 'ajustada') ? `<button class="lnk" onclick="acLinha('voltar')">Voltar ao orçamento em ${mesC}</button>` : ''}
+      ${!fechado && est === 'ativa' ? `<button class="lnk" onclick="acLinha('pausar')">Pausar em ${mesC}</button>` : ''}
+      <button class="lnk" onclick="acLinha('${est === 'desativada' ? 'reativar' : 'desativar'}')">${est === 'desativada' ? 'Reativar' : 'Desativar'}</button>
+      <button class="lnk neg" onclick="acLinha('excluir')">Excluir</button></div>` : ''}
+    <button class="btn ghost" onclick="fecharModal()">Cancelar</button>`);
+  const v = document.getElementById('ol-valor');
+  if (v) v.oninput = olEfeito;
+  olEfeito();
+}
+function olLinhaDoForm() {
+  const o = window._ol, l0 = o.id ? ORC.linha(ST.cfg.orcamento, o.id) : {};
+  const n = k => Number($v(k)) || undefined;
+  return Object.assign({}, l0, { id: o.id || '_nova', grupoId: o.grupoId, nome: $v('ol-nome'), valor: FX.parseValor($v('ol-valor')) || 0,
+    freq: $v('ol-freq') || (l0 && l0.freq) || 'mensal', dia: n('ol-dia'), categoria: $v('ol-cat') || '',
+    mesInicio: $v('ol-ini') || undefined, mesFim: $v('ol-fim') || undefined, parcelas: n('ol-parc') });
+}
+// "Sobra em dez: R$ 353,17 → R$ 323,17" (mudança de vez; no mês é o mesmo efeito)
+function olEfeito() {
+  const el = document.getElementById('ol-efeito');
+  if (!el || !window._ol) return;
+  const o = window._ol, orc = ST.cfg.orcamento, g = ORC.grupo(orc, o.grupoId);
+  const novo = JSON.parse(JSON.stringify(orc)), nl = JSON.parse(JSON.stringify(olLinhaDoForm()));
+  if (novo.ajustes && novo.ajustes[o.mes]) delete novo.ajustes[o.mes][nl.id];
+  novo.linhas = novo.linhas.filter(l => l.id !== nl.id).concat(nl);
+  const A = ORC.resumo(orc, o.mes), B = ORC.resumo(novo, o.mes), mc = nomeMesC(o.mes), t = [];
+  if (g.entidade === 'PF' || g.modo === 'prolabore') t.push(`Sobra PF em ${mc}: ${brl(A.PF.folga)} → <b class="${B.PF.folga < -FX.EPS ? 'neg' : ''}">${brl(B.PF.folga)}</b>`);
+  if (g.entidade === 'PJ') t.push(`Precisa entrar na PJ em ${mc}: ${brl(A.PJ.precisa)} → <b>${brl(B.PJ.precisa)}</b>`);
+  el.innerHTML = t.join('<br>');
+}
+function acLinha(acao) {
+  const o = window._ol, l = olLinhaDoForm(), mc = nomeMes(o.mes).split(' ')[0].toLowerCase();
+  const mensal = FX.r2(l.valor / (ORC.FREQ[l.freq] || 1));
+  const fim = () => { UI._orcRasc = null; };
+  if (acao === 'vez') return executar(() => AC.salvarLinha({ id: o.id || undefined, grupoId: o.grupoId, nome: l.nome, valor: $v('ol-valor'),
+    freq: l.freq, dia: $v('ol-dia'), categoria: l.categoria, mesInicio: $v('ol-ini'), mesFim: $v('ol-fim'), parcelas: $v('ol-parc') }).then(fim),
+    o.id ? 'Orçamento atualizado' : 'Linha adicionada');
+  if (acao === 'mes') return executar(() => AC.ajustarLinhaMes(o.mes, o.id, { valor: mensal }), `Só em ${mc}: ${brl(mensal)}`);
+  if (acao === 'pausar') return executar(() => AC.ajustarLinhaMes(o.mes, o.id, { pausado: true }), `Pausada em ${mc}`);
+  if (acao === 'voltar') return executar(() => AC.ajustarLinhaMes(o.mes, o.id, null), 'Voltou ao orçamento');
+  if (acao === 'desativar' || acao === 'reativar') return executar(() => AC.ativarLinha(o.id, acao === 'reativar'), acao === 'reativar' ? 'Reativada' : 'Desativada');
+  if (acao === 'excluir' && confirm('Excluir do orçamento? O que já foi pago continua no histórico.')) return executar(() => AC.removerLinha(o.id), 'Excluída do orçamento');
+}
+
+// Ativar: mostra o que muda no mês antes de usar
+function formAtivarOrcamento() {
+  const desde = FX.mesDe(stHoje()), mc = nomeMes(desde).split(' ')[0].toLowerCase();
+  const { orc, mapa } = orcAtual();
+  const temPlano = !!stPlano(desde);
+  const d = temPlano ? AC.diferencasMes(desde, Object.assign({}, orc, { ativoDesde: desde }), mapa) : null;
+  const nome = i => `${i.entidade} · ${FX.nomeItem(Object.assign({ mes: desde }, i))}`;
+  const kv = (t, v) => `<div class="kv sm"><span>${esc(t)}</span><b>${v}</b></div>`;
+  let lista = '';
+  if (d) {
+    const val = d.atualizar.filter(a => 'valor' in a.campos);
+    const vig = d.atualizar.filter(a => !('valor' in a.campos) && ('mesFim' in a.campos || 'parcelas' in a.campos || 'dia' in a.campos));
+    lista += val.length ? `<div class="sub-t">Muda o valor</div>${val.map(a => kv(nome(a.item), `${brl(a.item.valor)} → ${brl(a.campos.valor)}`)).join('')}` : '';
+    lista += vig.length ? `<div class="sub-t">Muda a data</div>${vig.map(a => kv(nome(a.item), [a.campos.dia ? 'dia ' + a.campos.dia : '',
+      a.campos.mesFim ? 'até ' + nomeMesC(a.campos.mesFim) : ''].filter(Boolean).join(' · ') || 'ajustado')).join('')}` : '';
+    lista += d.inserir.length ? `<div class="sub-t">Entra</div>${d.inserir.map(g => kv(nome(g), brl(g.valor))).join('')}` : '';
+    lista += d.remover.length ? `<div class="sub-t">Sai</div>${d.remover.map(i => kv(nome(i), brl(i.valor))).join('')}` : '';
+    lista += d.manter.length ? `<div class="sub-t">Fica (já tem pagamento)</div>${d.manter.map(i => kv(nome(i), brl(i.valor))).join('')}` : '';
+  }
+  const R = ORC.resumo(orc, desde);
+  abrirModal(`<h2>Usar o orçamento a partir de ${mc}</h2>
+    <div class="kv"><span>Sobra PF no mês</span><b>${brl(R.PF.folga)}</b></div>
+    <div class="kv"><span>PJ precisa entrar</span><b>${brl(R.PJ.precisa)}</b></div>
+    <div class="sub">${temPlano ? (lista || '<div class="ok-linha">✓ Nada muda no plano de ' + mc + '.</div>') : `<div class="muted sm">O plano de ${mc} será criado pelo orçamento.</div>`}</div>
+    <p class="muted">Pagamentos já registrados continuam ligados. Itens que você criou só para este mês não mudam. Meses fechados não mudam.</p>
+    ${rodape(`acAtivarOrcamento('${desde}')`, `Usar a partir de ${mc}`)}`);
+}
+function acAtivarOrcamento(desde) {
+  const { orc, mapa } = orcAtual();
+  executar(() => AC.ativarOrcamento(desde, Object.assign({}, orc, { mapaModelo: mapa })).then(r => { UI._orcRasc = null; return r; }), 'Orçamento em uso');
+}
+
+// Item do plano que vem do orçamento: muda no Orçamento (senão a mudança se perde)
+function formItemOrc(i, chave) {
+  const [tipo, ref] = chave.split(':');
+  const cx = i.caixinhaId ? stConta(i.caixinhaId) : null;
+  const linha = (tipo === 'l' || tipo === 'p') && ORC.linha(ST.cfg.orcamento, ref);
+  abrirModal(`<h2>${esc(FX.nomeItem(i))}</h2>
+    <div class="kv"><span>${TIPO_LABEL[i.tipo] || ''}</span><b>${brl(i.valor)}</b></div>
+    <div class="kv sm"><span>Dia</span><b>${i.dia}</b></div>
+    ${cx ? `<div class="kv sm"><span>Caixinha</span><b>${esc(cx.nome)}</b></div>` : ''}
+    <div class="nota">Vem do orçamento${info(tipo === 'g' ? 'É a soma das linhas desta caixinha no orçamento. Para mudar, mude as linhas.' : 'Para mudar: no Orçamento, de vez ou só neste mês.')}</div>
+    ${linha ? `<button class="btn" onclick="fecharModal();formLinha('${ref}')">Mudar no orçamento</button>`
+      : `<button class="btn" onclick="fecharModal();UI.aberto['orc-${tipo === 'g' ? ref : ''}']=true;go('orcamento')">Ver no orçamento</button>`}
+    <button class="btn ghost" onclick="fecharModal()">Fechar</button>`);
 }

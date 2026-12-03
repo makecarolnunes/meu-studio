@@ -12,7 +12,7 @@
 // ════════════════════════════════════════════════════════════
 
 const TELAS = { inicio: telaInicio, plano: telaPlano, caixinhas: telaCaixinhas, movs: telaMovs, conciliar: telaConciliar,
-  mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario };
+  mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario, orcamento: telaOrcamento };
 
 function render() {
   UI.tab = TAB_ALIAS[UI.tab] || UI.tab;
@@ -388,10 +388,10 @@ function cartaoItens(im, fechado, plano, aberto) {
   return `<details class="card q-itens" ${open ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
     <summary><span>Itens do plano</span><span class="muted sm">${feitos} de ${im.length} feitos</span></summary>
     <div class="lista">${im.map(i => linhaItem(i)).join('') || vazio('Sem itens.')}</div>
-    <div class="toolbar q-tb"><span class="muted sm">${fechado ? '🔒 Mês fechado' : 'Origem: ' + (plano.origem === 'modelo' ? 'modelo' : nomeMes(plano.origem || UI.mes))}</span>
+    <div class="toolbar q-tb"><span class="muted sm">${fechado ? '🔒 Mês fechado' : 'Origem: ' + (plano.origem === 'orcamento' || ORC.ativo(ST.cfg, UI.mes) ? 'orçamento' : plano.origem === 'modelo' ? 'modelo' : nomeMes(plano.origem || UI.mes))}</span>
       <span>${fechado ? `<button class="lnk" onclick="acFechar(false)">Reabrir</button>`
         : `<button class="lnk" onclick="formItem(null)">+ Item</button><button class="lnk" onclick="acFechar(true)">Fechar mês</button>`}
-        <button class="lnk" onclick="UI.modelo=true;render()">Modelo</button></span></div>
+        ${ORC.ativo(ST.cfg, UI.mes) ? `<button class="lnk" onclick="go('orcamento')">Orçamento</button>` : `<button class="lnk" onclick="UI.modelo=true;render()">Modelo</button>`}</span></div>
   </details>`;
 }
 
@@ -821,11 +821,12 @@ function opcoesCliente(p) {
 const itemMenu = (t, d, fn, ico) => `<button class="aj" onclick="${fn}">${ico ? ICO[ico] : ''}<span><b>${t}</b><span>${d}</span></span><i>›</i></button>`;
 function telaMais() {
   return titulo('Mais') + `<div class="card lista">
+    ${itemMenu('Orçamento', 'O que você planeja por mês: contas, semanadas, reservas', "go('orcamento')", 'ajuste')}
     ${itemMenu('Calendário', 'Saldo dia a dia até o mês que vem · simular uma compra', "go('calendario')", 'cal')}
     ${itemMenu('Conferir com o banco', 'Importar extrato e conferir saldos', "go('conciliar')", 'banco')}
     ${itemMenu('Dívidas', 'Saldos, parcelas e simulação de quitação', "go('dividas')", 'cartao')}
     ${itemMenu('Análises', 'Plano × realizado, semanadas, evolução', "go('analises')", 'grafico')}
-    ${itemMenu('Modelo do planejamento', 'Base para criar os próximos meses', "UI.modelo=true;go('plano')", 'plano')}
+    ${ORC.ativo(ST.cfg, FX.mesDe(stHoje())) ? '' : itemMenu('Modelo do planejamento', 'Base para criar os próximos meses', "UI.modelo=true;go('plano')", 'plano')}
   </div>${telaAjustes(true)}`;
 }
 function telaAjustes(dentroDoMais) {
@@ -833,7 +834,7 @@ function telaAjustes(dentroDoMais) {
   return (dentroDoMais ? `<div class="sec-t">Ajustes${info(iAj)}</div>` : titulo('Ajustes', iAj)) + `<div class="card lista">
     ${itemMenu('Contas e caixinhas', 'Inter PF/PJ, caixinhas, cartões, contas antigas', "UI.aberto.contas=!UI.aberto.contas;render()")}
     ${UI.aberto.contas ? listaContas() : ''}
-    ${!dentroDoMais ? itemMenu('Modelo do planejamento', 'Base para criar os próximos meses', "UI.modelo=true;go('plano')") : ''}
+    ${!dentroDoMais && !ORC.ativo(ST.cfg, FX.mesDe(stHoje())) ? itemMenu('Modelo do planejamento', 'Base para criar os próximos meses', "UI.modelo=true;go('plano')") : ''}
     ${itemMenu('Categorias', 'Criar e organizar as categorias de saídas', 'formCategorias()')}
     ${itemMenu('Semanas e sazonais', 'Datas das semanas, orçamento anual das sazonais', 'formConfig()')}
     ${itemMenu('Histórico de alterações', 'Tudo o que foi gravado pelo fluxo', 'verLog()')}
@@ -1090,4 +1091,74 @@ function infoCaixinha(cx) {
   const cats = categorias(cx.entidade).filter(c => (FX.caixinhaDaCategoria(ST.contas, cx.entidade, c.nome, cfg) || {}).id === cx.id).map(c => c.nome);
   return [FINALIDADE_LABEL[cx.finalidade] ? 'Para ' + FINALIDADE_LABEL[cx.finalidade] + '.' : '',
     cats.length ? 'Categorias: ' + cats.join(', ') + '.' : ''].filter(Boolean).join('\n');
+}
+
+// ══ ORÇAMENTO-BASE ═══════════════════════════════════════
+// A fonte do plano (orcamento.js). Número principal: PF = sobra do mês
+// (renda − orçamento); PJ = quanto precisa entrar no mês. Grupos recolhidos;
+// cada linha abre o formulário com "de vez", "só neste mês", pausar, excluir.
+function orcAtual() {
+  const cfg = ST.cfg || FX_MODELO.config;
+  if (cfg.orcamento) return { orc: cfg.orcamento, ativo: !!cfg.orcamento.ativoDesde, mapa: cfg.orcamento.mapaModelo || {} };
+  if (!UI._orcRasc) UI._orcRasc = AC.rascunhoOrcamento(FX.mesDe(stHoje()));
+  return { orc: UI._orcRasc.orc, ativo: false, mapa: UI._orcRasc.mapa };
+}
+function telaOrcamento() {
+  const { orc, ativo } = orcAtual();
+  const mes = ativo && UI.mes < orc.ativoDesde ? orc.ativoDesde : UI.mes;
+  const R = ORC.resumo(orc, mes), ent = UI.ent;
+  const mesC = nomeMes(mes).split(' ')[0].toLowerCase();
+  const iTela = 'Orçamento-base: a lista do que você planeja por mês. O total de cada caixinha é a soma das linhas.\n' +
+    'Mudar "de vez" vale deste mês em diante. "Só neste mês" não muda o orçamento-base.';
+  let h = titulo('Orçamento', iTela);
+  if (!ativo) h += `<div class="card orc-ativar"><div class="row"><b>Ainda não está em uso</b>
+      <button class="btn mini" onclick="formAtivarOrcamento()">Usar a partir de ${nomeMes(FX.mesDe(stHoje())).split(' ')[0].toLowerCase()}</button></div>
+      <div class="muted sm">Prévia montada com o seu modelo e as decisões de 02/12.${info('Fixas sem Médico (Médicos vai para as Sazonais, R$ 1.200/ano) · semanada PF R$ 375 · Pole Dance 12 × R$ 361 de nov/26 a out/27 · faxineira dia 15.\nAntes de usar, você vê tudo o que muda no mês.')}</div></div>`;
+  if (ent === 'PF') {
+    const P = R.PF, ajuste = FX.r2(P.folga - P.folgaBase);
+    h += `<section class="card hero ${P.folga < -FX.EPS ? 'hero-erro' : ''}">
+      <div class="eyebrow">Sobra no mês <span>${mesC}</span>${info('Renda (pró-labore) − orçamento PF do mês.\nReferência da consultoria: sobrar 20% da renda (' + brl(P.ref) + '). É só referência.')}</div>
+      <div class="hero-v ${P.folga < -FX.EPS ? 'neg' : ''}">${brl(P.folga)}</div>
+      ${barra(P.gastos, P.renda, P.gastos > P.renda + FX.EPS ? 'erro' : 'ok')}
+      <div class="row sm hero-l"><span>Orçamento <b>${brl(P.gastos)}</b> de ${brl(P.renda)}</span>
+        ${Math.abs(ajuste) > FX.EPS ? `<span class="muted">base ${brl(P.folgaBase)} · ${mesC} ${ajuste > 0 ? '+' : ''}${brl(ajuste)}</span>` : ''}</div>
+    </section>`;
+  } else {
+    const J = R.PJ;
+    h += `<section class="card hero">
+      <div class="eyebrow">Precisa entrar no mês <span>${mesC}</span>${info('Custos da empresa + pró-labore do mês.\nEntrada média (RAIO X PJ): ' + brl(J.receita) + '. A previsão pelo histórico e pela agenda vem na próxima etapa.')}</div>
+      <div class="hero-v">${brl(J.precisa)}</div>
+      <div class="row sm hero-l"><span>Custos <b>${brl(J.custos)}</b> · Pró-labore <b>${brl(J.prolabore)}</b></span>
+        <span class="muted">média ${brl(J.receita)} · sobra ${brl(J.folga)}</span></div>
+    </section>`;
+  }
+  const grupos = R.grupos.filter(x => x.grupo.entidade === ent || (ent === 'PF' && x.grupo.modo === 'prolabore'));
+  h += `<div class="card orc-grupos">${grupos.map(x => grupoOrc(x, mes, ativo, ent)).join('')}</div>`;
+  return h;
+}
+function grupoOrc(x, mes, ativo, ent) {
+  const g = x.grupo, k = 'orc-' + g.id;
+  const renda = ent === 'PF' && g.modo === 'prolabore';
+  const sems = FX.semanas(mes, ST.cfg).length;
+  const sub = g.modo === 'semanada' ? `${brl(FX.r2(x.total / sems))}/semana` : g.modo === 'reserva' ? `${brl(x.anual)}/ano` : ORC.MODO_ROT[g.modo];
+  const mudou = Math.abs(x.total - x.base) > FX.EPS;
+  const linhas = x.linhas.map(L => {
+    const l = L.linha;
+    const det = [l.dia ? 'dia ' + l.dia : '', l.freq !== 'mensal' ? `${brl(l.valor)}/${ORC.FREQ_ROT[l.freq]}` : '',
+      L.parcela ? `${L.parcela}/${l.parcelas}` : '', L.fim && L.estado !== 'encerrada' ? 'até ' + nomeMesC(L.fim) : '',
+      l.pagar ? `paga ${brl(l.pagar.valor)} dia ${l.pagar.dia || 15}` : '', l.categoria && l.categoria !== l.nome ? l.categoria : ''].filter(Boolean).join(' · ');
+    const est = { pausada: `<span class="chip st-hoje">pausada em ${nomeMesC(mes)}</span>`, ajustada: `<span class="chip st-hoje">só em ${nomeMesC(mes)}</span>`,
+      desativada: '<span class="chip">desativada</span>', encerrada: '<span class="chip">encerrada</span>', futura: '<span class="chip">ainda não começou</span>' }[L.estado] || '';
+    const click = ativo && !renda ? `onclick="formLinha('${l.id}')"` : '';
+    return `<div class="orc-l ${L.valor > FX.EPS ? '' : 'off'}" ${click}>
+      <div class="it-m"><div class="it-t">${esc(l.nome)}</div>${det ? `<div class="it-s">${esc(det)}</div>` : ''}</div>
+      <div class="it-r"><b>${brl(L.valor)}</b>${L.estado === 'ajustada' ? `<small class="muted">base ${brl(L.base)}</small>` : ''}${est}</div></div>`;
+  }).join('');
+  return `<details class="orc-g" ${UI.aberto[k] ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
+    <summary><span class="orc-n"><b>${esc(renda ? 'Renda · pró-labore' : g.nome)}</b><small>${sub}</small></span>
+      <span class="orc-v"><b>${brl(x.total)}</b>${mudou ? `<small class="t-alerta">base ${brl(x.base)}</small>` : ''}</span></summary>
+    <div class="orc-ls">${linhas || vazio('Nenhuma linha.')}
+      ${ativo && !renda ? `<button class="lnk sm" onclick="formLinha(null,'${g.id}')">+ Adicionar em ${esc(g.nome)}</button>` : ''}
+      ${renda ? `<div class="muted sm">Editar na PJ › Pró-labore</div>` : ''}</div>
+  </details>`;
 }

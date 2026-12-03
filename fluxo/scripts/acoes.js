@@ -95,7 +95,8 @@ const AC = (function () {
   // a partir do modelo, e fecha meses antigos. Nada disso movimenta dinheiro.
   async function garantirMeses(hoje) {
     hoje = hoje || stHoje();
-    if (ST.migracaoOk === false || !ST.contas.length || !ST.itens.some(i => i.mes === 'modelo')) return [];
+    const orcAtivo = !!((ST.cfg || {}).orcamento || {}).ativoDesde;
+    if (ST.migracaoOk === false || !ST.contas.length || (!ST.itens.some(i => i.mes === 'modelo') && !orcAtivo)) return [];
     const cfg = ST.cfg || FX_MODELO.config, feitos = [];
     const atual = FX.mesDe(hoje);
     const alvo = [atual];
@@ -105,6 +106,12 @@ const AC = (function () {
       if (mes < inicio || stPlano(mes)) continue;
       await criarMes(mes, 'modelo');
       feitos.push({ acao: 'criado', mes });
+    }
+    // orçamento-base ativo: os meses abertos daqui em diante seguem o orçamento
+    // (só grava o que mudou — ex.: orçamento editado em outro aparelho)
+    if (orcAtivo) for (const p of ST.planos.filter(p => p.mes !== 'modelo' && p.mes >= atual && p.status !== 'fechado' && ORC.ativo(ST.cfg, p.mes))) {
+      const r = await sincronizarMes(p.mes);
+      if (r && r.mudou) feitos.push({ acao: 'sincronizado', mes: p.mes });
     }
     const limite = FX.addMes(atual, -(cfg.fecharMesesAposMeses || 2));
     for (const p of ST.planos.filter(p => p.mes !== 'modelo' && p.status === 'aberto' && p.mes <= limite && !p.reaberto)) {
@@ -137,6 +144,12 @@ const AC = (function () {
   // não afetam outros meses nem movimentações já feitas.
   async function criarMes(mes, origem) {
     if (stPlano(mes)) throw _erro('Este mês já tem planejamento.');
+    if (origem !== 'anterior' && ORC.ativo(ST.cfg, mes)) {     // gerado do orçamento-base
+      const plano = await stSalvar('fin_planos', { id: stId('pl'), mes, status: 'aberto', origem: 'orcamento', obs: '' }, 'criar-mes');
+      const novos = ORC.gerarItensMes(ST.cfg.orcamento, mes, ST.cfg, ST.contas).map(g => _itemGerado(g, plano));
+      await stSalvarVarios('fin_plano_itens', novos, 'criar-mes-itens');
+      return { plano, itens: novos };
+    }
     let fonte;
     if (origem === 'anterior') {
       const ant = FX.addMes(mes, -1);
@@ -151,6 +164,154 @@ const AC = (function () {
     const novos = FX.copiarItens(fonte, mes, plano.id, () => stId('it'));
     await stSalvarVarios('fin_plano_itens', novos, 'criar-mes-itens');
     return { plano, itens: novos };
+  }
+
+  // ── ORÇAMENTO-BASE (orcamento.js) ────────────────────────
+  // cfg.orcamento = fonte do plano a partir de ativoDesde. Mudança permanente
+  // → orçamento + meses abertos de agora em diante. Ajuste do mês → só aquele
+  // mês (orc.ajustes), o orçamento-base não muda. Mês fechado nunca muda.
+  const COLS_ITEM = ['entidade', 'tipo', 'dia', 'descricao', 'valor', 'contaId', 'caixinhaId', 'categoria', 'dividaId', 'ordem', 'mesInicio', 'mesFim', 'parcelas'];
+  function _itemGerado(g, plano) {
+    const it = { id: stId('it'), planoId: plano.id, mes: plano.mes, dispensado: false, reprogramadoPara: null, avulso: false, obs: '', origemItemId: 'orc:' + g.chave };
+    COLS_ITEM.forEach(c => { it[c] = g[c] === undefined ? null : g[c]; });
+    if (it.categoria == null) it.categoria = '';
+    return it;
+  }
+  function _orc() { const o = (ST.cfg || {}).orcamento; if (!o) throw _erro('O orçamento-base ainda não foi criado.'); return o; }
+  const _clone = o => JSON.parse(JSON.stringify(o));
+  const _mesAtual = () => FX.mesDe(stHoje());
+
+  // Rascunho do primeiro orçamento: semente + modelo dela (nada é gravado)
+  function rascunhoOrcamento(desde) {
+    const cfg = ST.cfg || FX_MODELO.config;
+    if (cfg.orcamento) return { orc: _clone(cfg.orcamento), mapa: cfg.orcamento.mapaModelo || {} };
+    return ORC.doModelo(FX_MODELO.orcamento, ST.itens.filter(i => i.mes === 'modelo'), ST.contas, cfg, ST.dividas, desde || _mesAtual());
+  }
+
+  // O que muda no mês se sincronizar (para a prévia e para gravar)
+  function diferencasMes(mes, orc, mapa) {
+    const cfg = Object.assign({}, ST.cfg, { orcamento: orc });
+    const movs = stMovs();
+    const existentes = ST.itens.filter(i => i.mes === mes);
+    const comMov = new Set(existentes.filter(i => FX.realizadoDoItem(i, movs).movs.length).map(i => i.id));
+    return ORC.planejarSync(existentes, ORC.gerarItensMes(orc, mes, cfg, ST.contas), comMov, mapa);
+  }
+
+  async function sincronizarMes(mes, mapa) {
+    const orc = (ST.cfg || {}).orcamento;
+    if (!orc || !ORC.ativo(ST.cfg, mes)) return null;
+    const plano = stPlano(mes);
+    if (!plano || plano.status === 'fechado') return null;
+    const d = diferencasMes(mes, orc, mapa);
+    for (const a of d.atualizar) await stSalvar('fin_plano_itens', Object.assign({}, a.item, a.campos), 'orcamento-item');
+    if (d.inserir.length) await stSalvarVarios('fin_plano_itens', d.inserir.map(g => _itemGerado(g, plano)), 'orcamento-novos');
+    for (const i of d.remover) await stRemover('fin_plano_itens', i.id);
+    return Object.assign(d, { mudou: !!(d.atualizar.length + d.inserir.length + d.remover.length) });
+  }
+  async function _sincronizarAbertos(desde) {
+    const orc = (ST.cfg || {}).orcamento;
+    if (!orc || !orc.ativoDesde) return [];
+    const ini = [desde || _mesAtual(), orc.ativoDesde].sort()[1];
+    const r = [];
+    for (const p of ST.planos.filter(p => p.mes !== 'modelo' && p.mes >= ini && p.status !== 'fechado').sort((a, b) => a.mes < b.mes ? -1 : 1))
+      r.push(Object.assign({ mes: p.mes }, await sincronizarMes(p.mes)));
+    return r;
+  }
+  // Grava o orçamento (e as sazonais da config, que dão a meta do ano da caixinha)
+  async function _gravarOrc(orc, extra) {
+    const cfg = _clone(ST.cfg || FX_MODELO.config);
+    cfg.orcamento = orc;
+    const saz = ORC.sazonaisCfg(orc);
+    if (saz) cfg.sazonais = saz;
+    if (extra) extra(cfg);
+    await stSalvarCfg(cfg);
+  }
+
+  // Ativar: grava o orçamento e sincroniza os meses abertos a partir de "desde"
+  // (os itens copiados do modelo são adotados pelo mapa — ids preservados).
+  async function ativarOrcamento(desde, orcEditado) {
+    if (!/^\d{4}-\d{2}$/.test(desde || '')) throw _erro('Escolha o mês.');
+    const r = orcEditado ? { orc: _clone(orcEditado), mapa: orcEditado.mapaModelo || {} } : rascunhoOrcamento(desde);
+    const orc = r.orc;
+    delete orc.mapaModelo;
+    orc.ativoDesde = desde;
+    orc.ativadoEm = stHoje();
+    await _gravarOrc(orc, cfg => {
+      // Médico → Médicos (grupo Sazonais); lançamentos antigos "Médico" contam como Médicos
+      const cats = (cfg.categorias && cfg.categorias.PF) || [];
+      const med = cats.find(c => FX.semAcento(c.nome) === 'medico');
+      if (med && !cats.some(c => FX.semAcento(c.nome) === 'medicos')) { med.nome = 'Médicos'; med.grupo = 'Sazonais'; }
+      cfg.aliasCategorias = Object.assign({}, cfg.aliasCategorias);
+      cfg.aliasCategorias.PF = Object.assign({ 'Médico': 'Médicos' }, cfg.aliasCategorias.PF);
+    });
+    if (!stPlano(desde) && ST.contas.length) await criarMes(desde, 'orcamento');
+    const meses = [];
+    for (const p of ST.planos.filter(p => p.mes !== 'modelo' && p.mes >= desde && p.status !== 'fechado'))
+      meses.push(Object.assign({ mes: p.mes }, await sincronizarMes(p.mes, r.mapa)));
+    stLog && stLog('ativar-orcamento', 'cfg', 'orcamento', { desde, meses: meses.map(m => m.mes) });
+    return { orc, meses };
+  }
+
+  // Linha: criar/alterar de vez (vale do mês atual em diante)
+  async function salvarLinha(d) {
+    const orc = _clone(_orc());
+    const g = ORC.grupo(orc, d.grupoId);
+    if (!g) throw _erro('Grupo não encontrado.');
+    if (!String(d.nome || '').trim()) throw _erro('Dê um nome.');
+    const valor = FX.parseValor(d.valor);
+    if (!(valor >= 0)) throw _erro('Informe o valor.');
+    const atual = d.id ? ORC.linha(orc, d.id) : null;
+    const l = Object.assign(atual || { id: 'l_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) }, {
+      grupoId: g.id, nome: String(d.nome).trim(), categoria: d.categoria || '', valor: r2(valor), freq: ORC.FREQ[d.freq] ? d.freq : 'mensal' });
+    ['dia', 'parcelas'].forEach(k => { const n = Number(d[k]); if (n > 0) l[k] = n; else delete l[k]; });
+    ['mesInicio', 'mesFim'].forEach(k => { if (/^\d{4}-\d{2}$/.test(d[k] || '')) l[k] = d[k]; else if (k in d) delete l[k]; });
+    if (!atual) orc.linhas.push(l);
+    await _gravarOrc(orc);
+    return { linha: l, meses: await _sincronizarAbertos() };
+  }
+  // Excluir de vez (o que já foi pago fica no histórico)
+  async function removerLinha(id) {
+    const orc = _clone(_orc());
+    if (!ORC.linha(orc, id)) throw _erro('Linha não encontrada.');
+    orc.linhas = orc.linhas.filter(l => l.id !== id);
+    Object.values(orc.ajustes || {}).forEach(a => { delete a[id]; });
+    await _gravarOrc(orc);
+    return { meses: await _sincronizarAbertos() };
+  }
+  // Desativar / reativar de vez (fica na lista, não entra nos meses)
+  async function ativarLinha(id, ativa) {
+    const orc = _clone(_orc());
+    const l = ORC.linha(orc, id);
+    if (!l) throw _erro('Linha não encontrada.');
+    if (ativa) delete l.ativo; else l.ativo = false;
+    await _gravarOrc(orc);
+    return { meses: await _sincronizarAbertos() };
+  }
+  // Só neste mês: {valor} muda o valor · {pausado:true} tira do mês · null volta ao orçamento
+  async function ajustarLinhaMes(mes, id, ajuste) {
+    const orc = _clone(_orc());
+    if (!ORC.linha(orc, id)) throw _erro('Linha não encontrada.');
+    const p = stPlano(mes);
+    if (p && p.status === 'fechado') throw _erro('Este mês está fechado. Reabra o planejamento para editar.');
+    orc.ajustes = orc.ajustes || {};
+    const doMes = orc.ajustes[mes] = orc.ajustes[mes] || {};
+    if (!ajuste) delete doMes[id];
+    else {
+      const a = { motivo: ajuste.motivo || '', origem: ajuste.origem || 'manual', em: stHoje() };
+      if (ajuste.pausado) a.pausado = true;
+      else { const v = FX.parseValor(ajuste.valor); if (!(v >= 0)) throw _erro('Informe o valor.'); a.valor = r2(v); }
+      doMes[id] = a;
+    }
+    if (!Object.keys(doMes).length) delete orc.ajustes[mes];
+    await _gravarOrc(orc);
+    return { mes, sync: await sincronizarMes(mes) };
+  }
+  // Rascunho editado antes de ativar (guarda o mapa do modelo para a ativação)
+  async function salvarRascunho(orc, mapa) {
+    const o = _clone(orc);
+    o.ativoDesde = '';
+    o.mapaModelo = mapa || o.mapaModelo || {};
+    return _gravarOrc(o);
   }
 
   async function salvarItem(dados) {
@@ -386,6 +547,13 @@ const AC = (function () {
   // partir deste mês e nos meses já criados que estão abertos.
   async function criarContaFixa(d) {
     const valor = _valor(d.valor), dia = Number(d.dia) || 10;
+    if (ORC.ativo(ST.cfg, _mesAtual())) {
+      const orc = _orc();
+      const fin = FX.finalidadeDaCategoria(d.entidade, d.nome, ST.cfg) || 'fixas';
+      const g = orc.grupos.find(x => x.entidade === d.entidade && x.finalidade === fin && x.modo === 'contas')
+        || orc.grupos.find(x => x.entidade === d.entidade && x.finalidade === 'fixas') || orc.grupos.find(x => x.entidade === d.entidade && x.modo === 'direto');
+      if (g) return salvarLinha({ grupoId: g.id, nome: d.nome, categoria: d.nome, valor, dia, freq: 'mensal' });
+    }
     const mesAtual = FX.mesDe(stHoje());
     const cx = FX.caixinhaDaCategoria(ST.contas, d.entidade, d.nome, ST.cfg || FX_MODELO.config);
     const base = { entidade: d.entidade, tipo: 'pagamento', dia, descricao: d.nome, valor, categoria: d.nome, caixinhaId: cx ? cx.id : null };
@@ -813,6 +981,17 @@ const AC = (function () {
     const cx = FX.caixinhaPorFinalidade(ST.contas, dv.entidade, 'dividas');
     if (!cx) throw _erro('Crie uma caixinha com finalidade "dividas" para ' + dv.entidade + ' (Ajustes › Contas).');
     const vig = { mesInicio: d.mesInicio, mesFim: FX.addMes(d.mesInicio, meses - 1) };
+    if (ORC.ativo(ST.cfg, _mesAtual())) {     // orçamento-base: vira linha do grupo Dívidas
+      const orc = _clone(_orc());
+      let g = orc.grupos.find(x => x.entidade === dv.entidade && x.finalidade === 'dividas');
+      if (!g) { g = { id: 'g_dividas_' + dv.entidade.toLowerCase(), entidade: dv.entidade, nome: 'Dívidas', modo: 'contas', finalidade: 'dividas', dia: Math.min(dia, 15) }; orc.grupos.push(g); }
+      orc.linhas = orc.linhas.filter(l => l.dividaId !== id);
+      orc.linhas.push({ id: 'l_dv_' + id, grupoId: g.id, nome: dv.nome + ' — parcela', categoria: 'Dívidas', valor, freq: 'mensal', dia,
+        mesInicio: d.mesInicio, parcelas: meses, dividaId: id });
+      await _gravarOrc(orc);
+      await _sincronizarAbertos();
+      return stSalvar('fin_dividas', Object.assign({}, dv, { situacao: 'no_plano' }), 'divida-no-plano');
+    }
     const plM = stPlano('modelo');
     const base = { planoId: plM.id, mes: 'modelo', entidade: dv.entidade, dividaId: id, caixinhaId: cx.id, valor, ordem: 900,
       dispensado: false, reprogramadoPara: null, avulso: false, obs: 'Incluída pelo módulo Dívidas' };
@@ -830,6 +1009,12 @@ const AC = (function () {
   async function tirarDividaDoPlano(id) {
     const dv = ST.dividas.find(x => x.id === id);
     const atual = FX.mesDe(stHoje());
+    if (ORC.ativo(ST.cfg, atual)) {     // orçamento-base: a linha termina no mês anterior
+      const orc = _clone(_orc());
+      orc.linhas.filter(l => l.dividaId === id).forEach(l => { l.mesFim = FX.addMes(atual, -1); delete l.parcelas; });
+      await _gravarOrc(orc);
+      await _sincronizarAbertos();
+    }
     for (const it of ST.itens.filter(i => i.dividaId === id || (i.mes === 'modelo' && i.descricao === 'Dívidas — ' + dv.nome))) {
       if (it.mes === 'modelo') await stSalvar('fin_plano_itens', Object.assign({}, it, { mesFim: FX.addMes(atual, -1) }), 'divida-fora-modelo');
       else if (it.mes >= atual && (stPlano(it.mes) || {}).status !== 'fechado' && !FX.realizadoDoItem(it, stMovs()).movs.length && !it.dispensado)
@@ -865,7 +1050,8 @@ const AC = (function () {
     configurarInicial, criarMes, salvarItem, removerItem, dispensarItem, retomarItem, reprogramarItem,
     fecharMes, reabrirMes, transferir, executarAporte, pagarFatura, registrarGasto, pagarItem, pagarProlabore,
     registrarEntradaPF, confirmarRecebimento, conciliar, prepararExtrato, aplicarExtrato,
-    salvarConta, salvarDivida, salvarConfig, classificar, excluirTransferencia, criarContaFixa };
+    salvarConta, salvarDivida, salvarConfig, classificar, excluirTransferencia, criarContaFixa,
+    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho };
 })();
 
 if (typeof module !== 'undefined') module.exports = AC;
