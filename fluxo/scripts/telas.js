@@ -1,12 +1,11 @@
 // ════════════════════════════════════════════════════════════
 // fluxo/scripts/telas.js — telas
 //
-// Sequência do dia a dia: Planejar → Distribuir → Gastar → Acompanhar → Conciliar.
-//   Hoje        como está o mês, quanto ainda posso gastar, o que falta fazer
-//   Plano       o planejado do mês e a distribuição de cada recebimento
-//   Caixinhas   meta · transferido · falta · usado · disponível (sem misturar)
-//   Movimentos  o que aconteceu (registrado ou importado)
-//   Conferir    extrato + saldo do banco (o extrato confere, não cria o plano)
+// Telas principais (menu e barra do celular): Hoje · Distribuir · Gastos ·
+// Reservas · Orçamento, + Revisão da semana. No Mais (⋯): Previsão da PJ,
+// Calendário, Plano do mês, Movimentos, Conferir com o banco, Dívidas,
+// Ajustes. Fora do menu (Ajustes › Telas antigas): Caixinhas e Análises.
+// Um número principal por tela; no máximo uma caixa de atenção.
 // Cor só com função: verde = feito/dentro · âmbar = pendente/perto do limite ·
 // vermelho = passou do orçamento/exige ação · neutro = previsto/histórico.
 // ════════════════════════════════════════════════════════════
@@ -133,7 +132,7 @@ function cartaoLivre(P) {
   const pc = v => tot ? (Math.max(0, v) / tot * 100).toFixed(2) : 0;
   const seg = (cls, rot, v, txt, ok, extra) => `<span><i class="dot ${cls}"></i>${rot}${info(txt)}<b class="${ok && v > 0.01 ? 't-ok' : ''}">${brl(v)}</b>${extra || ''}</span>`;
   const neg = Q.caixinhasNegativas || [];
-  const negTxt = neg.length ? `<button class="lnk xs t-erro cd-neg" onclick="go('caixinhas')">${neg.length === 1 ? `${esc(neg[0].nome || 'caixinha')} negativa` : `${neg.length} caixinhas negativas`} ›</button>` : '';
+  const negTxt = neg.length ? `<button class="lnk xs t-erro cd-neg" onclick="${neg.length === 1 ? `abrirCaixinha('${neg[0].id}')` : "go('reservas')"}">${neg.length === 1 ? `${esc(neg[0].nome || 'caixinha')} negativa` : `${neg.length} caixinhas negativas`} ›</button>` : '';
   const quem = D.ate ? `até ${ate}` : 'até o fim do mês';
   return `<section class="card hero hj-livre">
     <div class="row"><span class="eyebrow">Livre ${quem}${info(iLivre)}</span>${tagConferido(Q)}</div>
@@ -478,7 +477,7 @@ function cartaoTenho(Q) {
       <span><i class="dot comp"></i>Comprometido${info('Já tem destino neste mês: contas, caixinhas, semanada' + (Q.entidade === 'PJ' ? ' e pró-labore' : '') + ' que vencem antes de entrar mais dinheiro.')}<b>${brl(Q.comprometido)}</b></span>
       <span><i class="dot livre"></i>Livre${info('Pode usar sem faltar para nada do mês, contando o que ainda vai entrar.')}<b class="t-ok">${brl(Q.livre)}</b></span>
     </div>
-    <button class="q-cx" onclick="go('caixinhas')"><span>Guardado nas caixinhas</span>
+    <button class="q-cx" onclick="go('reservas')"><span>Guardado nas caixinhas</span>
       <span>${Q.caixinhasNegativas.length ? `<span class="t-erro xs">${Q.caixinhasNegativas.length} negativa${Q.caixinhasNegativas.length > 1 ? 's' : ''}</span> ` : ''}<b>${brl(Q.caixinhas)}</b> ›</span></button>
   </section>`;
 }
@@ -1380,15 +1379,12 @@ const itemMenu = (t, d, fn, ico) => `<button class="aj" onclick="${fn}">${ico ? 
 function telaMais() {
   return titulo('Mais') + `<div class="card lista">
     ${itemMenu('Revisão da semana', 'PF + PJ: o que mudou e o que ajustar no mês', "go('revisao')", 'rev')}
-    ${itemMenu('Orçamento', 'O que você planeja por mês: contas, semanadas, reservas', "go('orcamento')", 'ajuste')}
     ${itemMenu('Previsão da PJ', 'Agendado na PJ × o que o orçamento precisa, 4 meses', "go('previsao')", 'prev')}
-    ${itemMenu('Plano do mês', 'Cada item do mês: previsto, feito e o que falta', "go('plano')", 'plano')}
     ${itemMenu('Calendário', 'Saldo dia a dia até o mês que vem · simular uma compra', "go('calendario')", 'cal')}
+    ${itemMenu('Plano do mês', 'Cada item do mês · item avulso · fechar o mês', "go('plano')", 'plano')}
     ${itemMenu('Movimentos', 'Todos os lançamentos do mês', "go('movs')", 'setas')}
     ${itemMenu('Conferir com o banco', 'Importar extrato e conferir saldos', "go('conciliar')", 'banco')}
-    ${itemMenu('Caixinhas', 'Cada caixinha em detalhe (visão antiga)', "go('caixinhas')", 'caixa')}
     ${itemMenu('Dívidas', 'Saldos, parcelas e simulação de quitação', "go('dividas')", 'cartao')}
-    ${itemMenu('Análises', 'Plano × realizado, semanadas, evolução', "go('analises')", 'grafico')}
     ${ORC.ativo(ST.cfg, FX.mesDe(stHoje())) ? '' : itemMenu('Modelo do planejamento', 'Base para criar os próximos meses', "UI.modelo=true;go('plano')", 'plano')}
   </div>${telaAjustes(true)}`;
 }
@@ -1401,6 +1397,9 @@ function telaAjustes(dentroDoMais) {
     ${itemMenu('Categorias', 'Criar e organizar as categorias de saídas', 'formCategorias()')}
     ${itemMenu('Semanas e sazonais', 'Datas das semanas, orçamento anual das sazonais', 'formConfig()')}
     ${itemMenu('Histórico de alterações', 'Tudo o que foi gravado pelo fluxo', 'verLog()')}
+    ${itemMenu('Telas antigas', 'Caixinhas e Análises (fora do menu)', "UI.aberto.antigas=!UI.aberto.antigas;render()")}
+    ${UI.aberto.antigas ? `<div class="sub">${itemMenu('Caixinhas', 'Cada caixinha em detalhe · hoje em Reservas', "go('caixinhas')", 'caixa')}
+      ${itemMenu('Análises', 'Plano × realizado, semanadas, evolução', "go('analises')", 'grafico')}</div>` : ''}
     ${ST.pfLiberado ? itemMenu('Sair do pessoal', 'Esconde a PF neste aparelho', 'sairPF()') : itemMenu('Entrar no pessoal', 'Libera a PF', 'abrirLoginPF()')}
   </div>`;
 }

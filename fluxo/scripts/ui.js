@@ -7,7 +7,7 @@
 // ════════════════════════════════════════════════════════════
 
 const UI = {
-  tab: 'inicio',         // inicio | revisao | distribuir | gastos | reservas | plano | calendario | caixinhas | movs | conciliar | mais | dividas | analises | ajustes
+  tab: 'inicio',         // inicio | revisao | distribuir | gastos | reservas | orcamento | previsao | calendario | plano | movs | conciliar | dividas | ajustes | mais · fora do menu: caixinhas | analises
   ent: 'PF',             // PF | PJ — vale para todas as telas
   mes: stHoje().slice(0, 7),
   modelo: false,         // Plano: editando o modelo
@@ -42,33 +42,36 @@ const ICO = {
   rev: _sv('<rect x="4" y="4" width="16" height="17" rx="2"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><polyline points="8.5 13.5 11 16 15.5 11"/>'),
   prev: _sv('<polyline points="3 17 9 11 13 14 20 6"/><polyline points="15 6 20 6 20 11"/><line x1="3" y1="21" x2="21" y2="21"/>'),
   cofre: _sv('<rect x="3" y="6" width="18" height="14" rx="3"/><circle cx="12" cy="13" r="3"/><line x1="12" y1="10" x2="12" y2="11"/><line x1="7" y1="3" x2="17" y2="3"/>'),
+  engr: _sv('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   mais: _sv('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
 };
-// grupo = seção do menu lateral (a sequência Planejar → Acompanhar → Conciliar)
+// Menu (etapa 6, proposta de 02/12/2026): as telas principais + "Mais".
+// Computador: tudo no menu lateral. Celular: 5 botões embaixo (Hoje ·
+// Distribuir · Gastos · Reservas · Orçamento) e o resto no ⋯ do topo.
+// Fora do menu (continuam funcionando, em Ajustes › Telas antigas):
+// Caixinhas (Reservas substitui) e Análises.
 const NAV = [
   { id: 'inicio',    rot: 'Hoje',                 ico: 'casa',    grupo: '' },
   { id: 'revisao',   rot: 'Revisão da semana',    ico: 'rev',     grupo: '' },
-  { id: 'distribuir', rot: 'Distribuir',          ico: 'dist',    grupo: 'Planejar e distribuir' },
-  { id: 'previsao',  rot: 'Previsão da PJ',       ico: 'prev',    grupo: 'Planejar e distribuir' },
-  { id: 'orcamento', rot: 'Orçamento',            ico: 'ajuste',  grupo: 'Planejar e distribuir' },
-  { id: 'plano',     rot: 'Plano do mês',         ico: 'plano',   grupo: 'Planejar e distribuir' },
-  { id: 'calendario', rot: 'Calendário',          ico: 'cal',     grupo: 'Planejar e distribuir' },
-  { id: 'gastos',    rot: 'Gastos',               ico: 'gasto',   grupo: 'Gastar e acompanhar' },
-  { id: 'reservas',  rot: 'Reservas',             ico: 'cofre',   grupo: 'Gastar e acompanhar' },
-  { id: 'movs',      rot: 'Movimentos',           ico: 'setas',   grupo: 'Gastar e acompanhar' },
-  { id: 'conciliar', rot: 'Conferir com o banco', ico: 'banco',   grupo: 'Conciliar' },
-  { id: 'caixinhas', rot: 'Caixinhas',            ico: 'caixa',   grupo: 'Mais' },
+  { id: 'distribuir', rot: 'Distribuir',          ico: 'dist',    grupo: '' },
+  { id: 'gastos',    rot: 'Gastos',               ico: 'gasto',   grupo: '' },
+  { id: 'reservas',  rot: 'Reservas',             ico: 'cofre',   grupo: '' },
+  { id: 'orcamento', rot: 'Orçamento',            ico: 'ajuste',  grupo: '' },
+  { id: 'previsao',  rot: 'Previsão da PJ',       ico: 'prev',    grupo: 'Mais' },
+  { id: 'calendario', rot: 'Calendário',          ico: 'cal',     grupo: 'Mais' },
+  { id: 'plano',     rot: 'Plano do mês',         ico: 'plano',   grupo: 'Mais' },
+  { id: 'movs',      rot: 'Movimentos',           ico: 'setas',   grupo: 'Mais' },
+  { id: 'conciliar', rot: 'Conferir com o banco', ico: 'banco',   grupo: 'Mais' },
   { id: 'dividas',   rot: 'Dívidas',              ico: 'cartao',  grupo: 'Mais' },
-  { id: 'analises',  rot: 'Análises',             ico: 'grafico', grupo: 'Mais' },
-  { id: 'ajustes',   rot: 'Ajustes',              ico: 'ajuste',  grupo: 'Mais' },
+  { id: 'ajustes',   rot: 'Ajustes',              ico: 'engr',    grupo: 'Mais' },
 ];
-// celular: 5 botões (Hoje · Distribuir · Gastos · Reservas · Mais); "Distribuir" e "Mais" agrupam as telas vizinhas
+// celular: tela aberta por outra marca o botão "dono" (inclui); o que não tem dono marca o ⋯ do topo
 const NAV_BAIXO = [
   { id: 'inicio', rot: 'Hoje', ico: 'casa', inclui: ['revisao'] },
   { id: 'distribuir', rot: 'Distribuir', ico: 'dist', inclui: ['plano', 'calendario', 'previsao'] },
-  { id: 'gastos', rot: 'Gastos', ico: 'gasto' },
-  { id: 'reservas', rot: 'Reservas', ico: 'cofre' },
-  { id: 'mais', rot: 'Mais', ico: 'mais', inclui: ['orcamento', 'movs', 'conciliar', 'caixinhas', 'dividas', 'analises', 'ajustes'] },
+  { id: 'gastos', rot: 'Gastos', ico: 'gasto', inclui: ['movs'] },
+  { id: 'reservas', rot: 'Reservas', ico: 'cofre', inclui: ['caixinhas'] },
+  { id: 'orcamento', rot: 'Orçamento', ico: 'ajuste' },
 ];
 
 function renderNav() {
@@ -90,6 +93,8 @@ function renderNav() {
     const on = UI.tab === n.id || (n.inclui || []).includes(UI.tab);
     return `<button data-tab="${n.id}" class="${on ? 'on' : ''}" onclick="go('${n.id}')" ${on ? 'aria-current="page"' : ''}>${ICO[n.ico]}<span>${n.rot}</span>${badge(n.id)}</button>`;
   }).join('');
+  const bm = document.getElementById('bt-mais');
+  if (bm) { const on = !NAV_BAIXO.some(n => n.id === UI.tab || (n.inclui || []).includes(UI.tab)); bm.classList.toggle('on', on); }
   const se = document.getElementById('seg-ent');
   if (se) se.innerHTML = ['PF', 'PJ'].map(e => `<button class="${e.toLowerCase()} ${UI.ent === e ? 'on' : ''}" onclick="setEnt('${e}')" aria-pressed="${UI.ent === e}"><b>${e}</b><small>${e === 'PF' ? 'Pessoal' : 'Empresa'}</small></button>`).join('');
   document.body.dataset.ent = UI.ent;

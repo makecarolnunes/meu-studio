@@ -75,7 +75,9 @@ const titulo = t => console.log('\n■ ' + t);
     check('PF/PJ à esquerda, sem encostar no mês, com nome, botão ≥ 40px, tudo cabe na tela', pfpj.esq && pfpj.alt >= 40 && pfpj.dentro && pfpj.nome, JSON.stringify(pfpj));
     await b.foto(path.join(SAIDA, 'celular-hoje.png'));
     await b.foto(path.join(SAIDA, 'celular-hoje-inteira.png'), true);
-    for (const [id, nome] of [['distribuir', 'Distribuir'], ['gastos', 'Gastos'], ['reservas', 'Reservas'], ['mais', 'Mais'], ['inicio', 'Hoje']]) {
+    check('barra inferior: Hoje · Distribuir · Gastos · Reservas · Orçamento', (await b.js(`[...document.querySelectorAll('#tabs button')].map(x => x.dataset.tab).join(',')`)) === 'inicio,distribuir,gastos,reservas,orcamento');
+    check('⋯ no topo, dentro da tela', await b.js(`(() => { const e = document.getElementById('bt-mais'), r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.right <= innerWidth && r.top < 80 && r.height >= 32; })()`));
+    for (const [id, nome] of [['distribuir', 'Distribuir'], ['gastos', 'Gastos'], ['reservas', 'Reservas'], ['orcamento', 'Orçamento'], ['inicio', 'Hoje']]) {
       const r = await tocar(`#tabs button[data-tab="${id}"]`, true);
       check(`toque em "${nome}"`, r.ok, r.motivo);
       await telaOk(nome, true, id);
@@ -182,16 +184,31 @@ const titulo = t => console.log('\n■ ' + t);
     r = await tocar('.seg.sub button:nth-child(2)', true);
     check('Movimentos › "Conferir com o banco" por toque', r.ok, r.motivo);
     await telaOk('Conferir com o banco', true, 'conciliar');
-    check('barra inferior marca "Mais" na tela Conferir', await b.js(`document.querySelector('#tabs button[data-tab="mais"]').classList.contains('on')`));
+    check('⋯ do topo marcado na tela Conferir (nenhum botão de baixo)', await b.js(`document.getElementById('bt-mais').classList.contains('on') && !document.querySelector('#tabs button.on')`));
+    r = await tocar('#bt-mais', true);
+    check('⋯ do topo abre o Mais por toque', r.ok && (await b.js('UI.tab')) === 'mais', r.motivo);
+    check('Mais sem as telas antigas (Caixinhas, Análises)', await b.js(`!/Caixinhas|Análises/.test(document.querySelector('#view .card.lista').innerText)`));
+    await b.foto(path.join(SAIDA, 'celular-mais.png'), true);
     await b.foto(path.join(SAIDA, 'celular-conciliar.png'), true);
-    for (const [k, alvo] of [[1, 'revisao'], [2, 'orcamento'], [3, 'previsao'], [4, 'plano'], [5, 'calendario'], [6, 'movs'], [7, 'conciliar'], [8, 'caixinhas'], [9, 'dividas'], [10, 'analises'], [11, 'plano']]) {
-      await tocar('#tabs button[data-tab="mais"]', true);
+    for (const [k, alvo] of [[1, 'revisao'], [2, 'previsao'], [3, 'calendario'], [4, 'plano'], [5, 'movs'], [6, 'conciliar'], [7, 'dividas'], [8, 'plano']]) {
+      await tocar('#bt-mais', true);
       r = await tocar(`#view .card.lista .aj:nth-child(${k})`, true);
       check(`Mais › item ${k} por toque`, r.ok, r.motivo);
       await telaOk(`Mais › ${alvo}`, true, alvo);
       await b.foto(path.join(SAIDA, `celular-mais-${k}-${alvo}.png`), true);
     }
     await b.js('UI.modelo=false;render()');
+    // telas antigas: fora do menu, ainda abrem por Ajustes › Telas antigas
+    await b.js(`UI.aberto={};go('mais')`);
+    r = await b.js(`(() => { const bt = [...document.querySelectorAll('#view .aj')].find(x => x.innerText.includes('Telas antigas')); if (!bt) return false; bt.click(); return true; })()`);
+    await espera(80);
+    r = await b.js(`(() => { const bt = [...document.querySelectorAll('#view .sub .aj')].find(x => x.innerText.includes('Caixinhas')); if (!bt) return 'sem item'; bt.click(); return UI.tab; })()`);
+    check('Ajustes › Telas antigas › Caixinhas ainda abre', r === 'caixinhas', String(r));
+    await b.js(`UI.aberto={};go('mais')`);
+    await b.js(`[...document.querySelectorAll('#view .aj')].find(x => x.innerText.includes('Telas antigas')).click()`); await espera(80);
+    r = await b.js(`(() => { const bt = [...document.querySelectorAll('#view .sub .aj')].find(x => x.innerText.includes('Análises')); if (!bt) return 'sem item'; bt.click(); return UI.tab; })()`);
+    check('Ajustes › Telas antigas › Análises ainda abre', r === 'analises', String(r));
+    await b.js(`UI.aberto={};go('inicio')`);
     // Plano ⇄ Calendário (chave no topo) + simular compra
     await b.js(`go('plano')`);
     r = await tocar('.seg-plano button:nth-child(2)', true);
@@ -348,7 +365,8 @@ const titulo = t => console.log('\n■ ' + t);
     check('Distribuir no computador: destinos já abertos', await b.js(`[...document.querySelectorAll('details.dest')].every(d => d.open)`));
     await b.js(`go('inicio')`);
     const ids = await b.js(`[...document.querySelectorAll('#lateral .lat-nav button[data-tab]')].map(x => x.dataset.tab)`);
-    check('menu lateral tem todas as seções', ['inicio', 'revisao', 'distribuir', 'previsao', 'orcamento', 'plano', 'calendario', 'gastos', 'reservas', 'caixinhas', 'movs', 'conciliar', 'dividas', 'analises', 'ajustes'].every(i => ids.includes(i)), ids.join(','));
+    check('menu lateral tem todas as seções', ids.join(',') === 'inicio,revisao,distribuir,gastos,reservas,orcamento,previsao,calendario,plano,movs,conciliar,dividas,ajustes', ids.join(','));
+    check('⋯ do topo escondido no computador', !(await visivel('#bt-mais')));
     for (const id of ids) {
       r = await tocar(`#lateral button[data-tab="${id}"]`, false);
       check(`clique em "${id}"`, r.ok, r.motivo);

@@ -372,6 +372,7 @@ textarea.fi { resize: vertical; font-size: 15px; }
   .topo-r { display: contents; }
   .topo-l { order: 1; }
   .ico-at { order: 2; margin-left: auto; }
+  .ico-mais { order: 2; }
   .mes-nav { order: 3; flex: 1 0 100%; justify-content: center; }
   .mes-nav span { min-width: 150px; }
 }
@@ -383,7 +384,7 @@ textarea.fi { resize: vertical; font-size: 15px; }
 /* ── Computador: menu lateral à esquerda ── */
 @media (min-width: 960px) {
   body { padding-bottom: 0; }
-  .tabs, .fab { display: none; }
+  .tabs, .fab, .ico-mais { display: none; }
   .lateral {
     display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 70;
     width: var(--lat-w); padding: 62px 12px 16px;   /* topo livre p/ os botões da sidebar global */
@@ -728,3 +729,6 @@ details.hj + .hj-li, .hj-li + details.hj, .hj-li + .hj-li { border-top: 1px soli
 .rv-card::after { content: "›"; color: var(--text-subtle); font-size: 1.1rem; }
 .rv-card.rv-nova { box-shadow: inset 4px 0 0 var(--brand); }
 .rv-det .lnk.sm { margin-top: 4px; }
+
+/* ⋯ do topo (celular): marcado quando a tela aberta é do Mais */
+.ico-mais.on { background: var(--surface-2); color: var(--text); }
