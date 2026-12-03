@@ -780,7 +780,7 @@ const ctxM = (mes, hoje) => run(`stCtx(${JSON.stringify(mes)}, ${JSON.stringify(
   let erros = 0;
   const tenta = (nome, code) => { try { run(code); } catch (e) { erros++; console.log(`   ✗ ${nome}: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); } };
   for (const mes of ['2026-12', '2027-01', '2026-11']) for (const ent of ['PF', 'PJ'])
-    for (const tab of ['inicio', 'plano', 'calendario', 'caixinhas', 'movs', 'conciliar', 'mais', 'dividas', 'analises', 'ajustes', 'mes', 'pendencias'])
+    for (const tab of ['inicio', 'distribuir', 'plano', 'calendario', 'caixinhas', 'movs', 'conciliar', 'mais', 'dividas', 'analises', 'ajustes', 'mes', 'pendencias'])
       tenta(`${tab}/${ent}/${mes}`, `UI.mes='${mes}';UI.ent='${ent}';UI.tab='${tab}';UI.modelo=false;UI.aberto={};render();`);
   tenta('modelo', `UI.tab='plano';UI.modelo=true;render();UI.modelo=false`);
   tenta('ajustes abertos', `UI.tab='ajustes';UI.aberto={contas:true,dividas:true};render()`);
@@ -820,10 +820,12 @@ const ctxM = (mes, hoje) => run(`stCtx(${JSON.stringify(mes)}, ${JSON.stringify(
   const w1 = FX.painelMes('PF', ctxM('2027-04', '2027-04-07')).semana;
   let txt = ver(`UI.tab='inicio';UI.ent='PF';UI.mes='2027-04';UI.aberto={};render()`);
   if (process.env.TXT) console.log(txt.slice(0, 2500));
-  igual('Hoje: semanada desta semana acima do orçamento, em destaque', txt.includes(`Semanada · esta semana`) && txt.includes(`${run(`brl(${w1.acima})`)} acima do orçamento`), true);
-  igual('Hoje: "Próximas ações" com o que passou do orçamento', txt.includes('Próximas ações') && txt.includes('Passou do orçamento'), true);
-  igual('Hoje: receber / distribuir / gastar', ['Receber', 'Juntar', 'Gastar'].every(k => txt.includes(k)), true);
-  igual('Hoje: pró-labore com o que falta', /faltam R\$ 3\.555,00/.test(txt), true);
+  const htmlHoje = el('view').innerHTML, recPF = FX.painelMes('PF', ctxM('2027-04', '2027-04-07')).distribuicao.proximo;
+  igual('Hoje: livre em destaque + os cinco dinheiros', txt.includes('Livre até') && ['Reservado', 'Comprometido', 'Semanada', 'Livre', 'na conta'].every(k => txt.includes(k)), true);
+  igual('Hoje: no máximo uma caixa de atenção (a mais urgente: vai faltar)', [(htmlHoje.match(/class="card atc /g) || []).length, txt.includes('Vai faltar dinheiro')], [1, true]);
+  igual('Hoje: semanada desta semana acima do orçamento', txt.includes('Semanada da semana') && txt.includes(`${run(`brlc(${w1.acima})`)} acima`), true);
+  igual('Hoje: a pagar · a guardar · próximo recebimento', ['A pagar', 'A guardar', 'Pró-labore — 1ª parcela', 'Recebi', 'Distribuir'].every(k => txt.includes(k)), true);
+  igual('Hoje: recebimento parcial com o que falta receber', !!recPF && recPF.estado === 'parcial' && txt.includes(run(`brlc(${recPF && recPF.falta})`)), true);
   txt = ver(`UI.tab='caixinhas';render()`);
   igual('Caixinhas: meta, destinado, usado, na caixinha e o que falta guardar', ['Meta', 'Destinado', 'Usado', 'Na caixinha', 'falta guardar'].every(k => txt.includes(k)) && !txt.includes('disponível do mês'), true);
   const cartao = fin => { const i = txt.indexOf(ST.contas.find(c => c.entidade === 'PF' && c.finalidade === fin).nome); const f = txt.indexOf('Detalhes', i); return txt.slice(i, f > i ? f : i + 200); };
@@ -831,7 +833,7 @@ const ctxM = (mes, hoje) => run(`stCtx(${JSON.stringify(mes)}, ${JSON.stringify(
   igual('Despesas fixas = quanto falta pagar das contas', /falta pagar|contas do mês pagas/.test(cartao('fixas')) && /Contas do mês/.test(cartao('fixas')) && !/falta guardar/.test(cartao('fixas')), true);
   igual('Caixinhas: semanada mostra a semana atual com o orçamento', txt.includes(`gasto ${run(`brlc(${w1.gasto})`)} de R$ 350`) && txt.includes('esta semana'), true);
   txt = ver(`UI.tab='inicio';UI.ent='PJ';render()`);
-  igual('Hoje PJ: pró-labore para a conta pessoal com o que falta', /Pró-labore · para a sua conta pessoal[^]*faltam R\$ 3\.555,00/.test(txt), true);
+  igual('Hoje PJ: pró-labore para a conta pessoal com o que falta', /Pró-labore para o pessoal[^]*falta R\$ 3\.555/.test(txt) && /Sem dinheiro na PJ R\$ 3\.555,00/.test(txt), true);
   txt = ver(`UI.tab='plano';UI.ent='PF';UI.mes='2028-01';render()`);
   igual('mês sem plano: oferece criar a partir do modelo', txt.includes('Criar a partir do modelo'), true);
   txt = ver(`UI.tab='conciliar';UI.ent='PF';UI.mes='2027-04';render()`);

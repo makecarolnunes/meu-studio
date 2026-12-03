@@ -624,6 +624,154 @@ const FX = (function () {
     });
   }
 
+  // ── OS CINCO DINHEIROS (Hoje — Carol, 02/12/2026) ───────
+  // Tudo o que ela tem, sem misturar:
+  //   reservado    → nas caixinhas (fora da conta; não entra no livre)
+  //   comprometido → contas e reservas que saem da conta até o próximo
+  //                  recebimento (+ o que a conta precisa segurar para depois,
+  //                  quando o próximo recebimento não cobre o que vem dele)
+  //   semanada     → o que ainda dá para gastar nas semanas até o recebimento
+  //   livre        → o menor saldo do mês (FX.quadroMes): usar não atrapalha nada
+  // na conta = comprometido + semanada + livre.
+  // `ate` = data do próximo recebimento (exclusivo); null = até o fim do mês.
+  function proximaEntrada(Q, hoje) {
+    return (Q.eventos || []).find(e => e.lado === 'entra' && e.data > hoje) || null;
+  }
+  function dinheiros(Q, ate) {
+    if (!Q || !Q.atual) return null;
+    const antes = (Q.eventos || []).filter(e => e.lado === 'sai' && (!ate || e.data < ate));
+    const pagar = antes.filter(e => !['semanada', 'aporte', 'prolabore'].includes(e.tipo));
+    const guardar = antes.filter(e => e.tipo === 'aporte');
+    const prolabore = antes.filter(e => e.tipo === 'prolabore');
+    const naConta = Math.max(0, Q.naConta);
+    const ocupado = r2(Math.max(0, naConta - Q.livre));
+    const semanada = r2(Math.min(somaV(antes.filter(e => e.tipo === 'semanada')), ocupado));
+    const comprometido = r2(Math.max(0, ocupado - semanada));
+    const ateData = r2(somaV(pagar) + somaV(guardar) + somaV(prolabore));
+    return {
+      ate, naConta: Q.naConta, reservado: Q.caixinhas, comprometido, semanada, livre: Q.livre,
+      pagar, guardar, prolabore, totalPagar: somaV(pagar), totalGuardar: somaV(guardar), totalProlabore: somaV(prolabore),
+      depois: ate ? r2(Math.max(0, comprometido - ateData)) : 0,     // segurar para depois do recebimento
+      tudo: r2(Math.max(0, Q.caixinhas) + naConta),
+    };
+  }
+
+  // ── DISTRIBUIR (Carol, 02/12/2026) ──────────────────────
+  // Cada recebimento com os estados: previsto · recebido · distribuído ·
+  // pendente · folga. PF: cada pró-labore/receita do plano reparte o que sai
+  // da conta até o recebimento seguinte. PJ: os clientes do mês repartem tudo
+  // o que sai da conta PJ no mês.
+  //   semanada → distribuído = o maior entre o guardado e o gasto da semana;
+  //              semana que passou não tem pendente; gasto acima sai da folga
+  //   contas   → distribuído = o maior entre o guardado na caixinha e as
+  //              contas pagas; pendente = o que falta das contas
+  //   guardar  → distribuído = guardado + gasto direto nas categorias dela
+  //   pagar direto / pró-labore (PJ) → o realizado do item
+  //   direto da conta (sem caixinha nem conta do plano) → só distribuído
+  // folga = base − distribuído − pendente (base = o recebido quando completo
+  // ou encerrado; antes disso, o previsto). Cartão fica fora (a compra não
+  // sai da conta; a fatura é transferência, fora do plano).
+  function destinoItem(i, ctx, todos, sem, usadas) {
+    const { contas, movs, mes } = ctx;
+    const cx = i.caixinhaId ? contas.find(c => c.id === i.caixinhaId) || null : null;
+    const modo = cx ? modoCaixinha(cx) : null;
+    const plan = num(i.valor);
+    const d = { item: i, caixinha: cx, titulo: nomeItem(i), data: i._data, tipo: i.tipo, modo, planejado: plan };
+    let dist = i._realizado, pend = i._falta;
+    if (i.tipo === 'aporte' && modo === 'semana') {
+      const l = sem && cx && sem.caixinha.id === cx.id && !usadas.has(i._semana) ? sem.linhas.find(x => x.semana.n === i._semana) : null;
+      if (l) {
+        usadas.add(i._semana);
+        dist = Math.max(l.reservado, l.gasto);
+        pend = l.passada ? 0 : Math.max(0, plan - dist);
+        Object.assign(d, { semana: l, gasto: l.gasto });
+      }
+    } else if (i.tipo === 'aporte' && modo === 'contas') {
+      const aps = todos.filter(j => j.caixinhaId === cx.id && j.tipo === 'aporte' && vivoItem(j));
+      const pags = todos.filter(j => j.caixinhaId === cx.id && j.tipo === 'pagamento' && vivoItem(j));
+      if (aps.length === 1 && pags.length) {
+        const pago = r2(pags.reduce((t, j) => t + j._realizado, 0)), falta = r2(pags.reduce((t, j) => t + j._falta, 0));
+        dist = Math.max(i._realizado, pago);
+        pend = Math.max(0, pago + falta - dist);
+        Object.assign(d, { pago, contas: pags, aPagar: pags.filter(j => PENDENTE(j._status) && j._falta > EPS) });
+      } else if (aps.length === 1) {
+        const usado = r2(movs.filter(m => mesDe(m.competencia || m.data) === mes && m.realizado && m.classe === 'despesa' && m.caixinhaId === cx.id)
+          .reduce((t, m) => t + m.valor, 0));
+        dist = Math.max(i._realizado, usado);
+        pend = Math.max(0, plan - dist);
+        d.pago = usado;
+      }
+    } else if (i.tipo === 'aporte') {
+      dist = r2(i._realizado + (i._direto || 0));
+    }
+    d.distribuido = r2(dist); d.pendente = r2(pend);
+    d.acima = r2(Math.max(0, d.distribuido + d.pendente - plan));   // passou do planejado
+    return d;
+  }
+  function distribuicao(entidade, ctx, pre) {
+    pre = pre || {};
+    const { contas, movs, mes, hoje, cfg } = ctx;
+    const todos = pre.itens || itensDoMes(ctx.itens, mes, movs, hoje, cfg);
+    const sem = pre.semanadas !== undefined ? pre.semanadas : semanadas(entidade, ctx);
+    const usadas = new Set();
+    const correntes = new Set(contas.filter(c => c.entidade === entidade && (c.tipo === 'corrente' || c.tipo === 'especie')).map(c => c.id));
+    const diretos = movs.filter(m => m.entidade === entidade && m.realizado && m.afetaSaldo && m.natureza === 'saida'
+      && (m.classe === 'despesa' || m.classe === 'retirada') && !m.caixinhaId && !m.planoItemId && correntes.has(m.contaId)
+      && mesDe(m.competencia || m.data) === mes);
+    const destinosEnt = todos.filter(i => i.entidade === entidade && vivoItem(i) && consomeConta(i) && (entidade === 'PJ' || i.tipo !== 'prolabore'));
+    const montar = (b, its, dir, extras) => {
+      const destinos = its.map(i => destinoItem(i, ctx, todos, sem, usadas));
+      if (dir.length) {
+        const v = somaV(dir);
+        destinos.push({ tipo: 'direto', titulo: 'Direto da conta', data: dir[0].data, planejado: 0, distribuido: v, pendente: 0, acima: v, movs: dir });
+      }
+      (extras || []).forEach(e => destinos.push(e));
+      const s = k => r2(destinos.reduce((t, x) => t + (x[k] || 0), 0));
+      const planejado = s('planejado'), distribuido = s('distribuido'), pendente = s('pendente');
+      return Object.assign(b, { destinos, planejado, distribuido, pendente, acima: s('acima'),
+        folga: r2(b.base - distribuido - pendente), folgaPlanejada: r2(b.previsto - planejado) });
+    };
+    let blocos;
+    if (entidade === 'PF') {
+      const receb = todos.filter(i => vivoItem(i) && (i.tipo === 'prolabore' || (i.tipo === 'receita' && i.entidade === 'PF')))
+        .sort((a, b) => a._data.localeCompare(b._data));
+      const ponte = pre.ponte !== undefined ? pre.ponte : ponteProlabore(ctx, todos);
+      blocos = receb.map((rc, k) => {
+        const ini = k === 0 ? '0000-00-00' : rc._data, prox = receb[k + 1] ? receb[k + 1]._data : '9999-99-99';
+        const previsto = num(rc.valor);
+        const recebido = r2(rc.tipo === 'prolabore' ? recebidoPF(rc, movs) : rc._realizado);
+        const enc = rc._status === 'encerrado';
+        const estado = enc ? 'encerrado' : recebido >= previsto - EPS ? 'recebido' : recebido > EPS ? 'parcial' : rc._data < hoje ? 'atrasado' : 'previsto';
+        const falta = enc ? 0 : r2(Math.max(0, previsto - recebido));
+        // quanto a PJ consegue pagar do que falta (ponte PJ → PF)
+        const cobre = rc.tipo === 'prolabore' && ponte && ponte.porItemMes && falta > EPS ? r2(recebido + Math.min(falta, ponte.porItemMes[rc.id] || 0)) : null;
+        return montar({ recebimento: rc, titulo: nomeItem(rc), data: rc._data, ini, ate: receb[k + 1] ? prox : null,
+          previsto, recebido, estado, falta, faltou: enc ? r2(Math.max(0, previsto - recebido)) : 0,
+          base: enc || estado === 'recebido' ? recebido : previsto,
+          podeVir: cobre != null && cobre < previsto - EPS ? cobre : null },
+          destinosEnt.filter(i => i._data >= ini && i._data < prox), diretos.filter(m => m.data >= ini && m.data < prox));
+      });
+    } else {
+      const rm = receitaMaquiagem(ctx);
+      const recebido = rm.caixa.recebido, agendado = r2(rm.caixa.aReceber + rm.caixa.atrasado);
+      const ligadas = new Set(todos.map(i => i.id));
+      const prev = movs.filter(m => m.tabela === 'saidas' && !m.realizado && mesDe(m.data) === mes && !(m.planoItemId && ligadas.has(m.planoItemId)));
+      const extras = prev.length ? [{ tipo: 'previsto', titulo: 'Previstas no Financeiro', data: prev[0].data, planejado: somaV(prev), distribuido: 0, pendente: somaV(prev), acima: 0, movs: prev }] : [];
+      blocos = [montar({ recebimento: null, titulo: 'Clientes', data: null, ini: '0000-00-00', ate: null,
+        previsto: r2(recebido + agendado), recebido, agendado, vencido: rm.caixa.atrasado,
+        estado: agendado > EPS ? (recebido > EPS ? 'parcial' : 'previsto') : 'recebido', falta: agendado, faltou: 0,
+        base: r2(recebido + agendado), podeVir: null }, destinosEnt, diretos, extras)];
+    }
+    const soma = k => r2(blocos.reduce((t, b) => t + (b[k] || 0), 0));
+    const renda = soma('previsto');
+    const fr = cfg && cfg.orcamento && cfg.orcamento.folgaRef != null ? num(cfg.orcamento.folgaRef) : 0.2;
+    return {
+      entidade, mes, blocos, renda, folga: soma('folga'), folgaPlanejada: soma('folgaPlanejada'), acima: soma('acima'),
+      distribuido: soma('distribuido'), pendente: soma('pendente'), ref: r2(renda * fr), refPct: fr,
+      proximo: blocos.find(b => !['recebido', 'encerrado'].includes(b.estado)) || null,
+    };
+  }
+
   // ── CALENDÁRIO (Carol, 2026-11-19) ──────────────────────
   // "Se eu gastar hoje, vai faltar para as contas do dia 1º? E do dia 15?"
   // Junta PJ + PF (o pró-labore é só dinheiro passando de uma conta para a
@@ -1027,6 +1175,11 @@ const FX = (function () {
 
     // 6. Quadro do mês: hoje → comprometido → para onde vai → fecha o mês?
     out.quadro = quadroMes(entidade, ctx, { itens: todos, resumo: res });
+
+    // 7. Os cinco dinheiros (Hoje) e a distribuição de cada recebimento
+    out.proxEntrada = entidade === 'PF' && out.quadro.atual ? proximaEntrada(out.quadro, hoje) : null;
+    out.dinheiros = dinheiros(out.quadro, out.proxEntrada ? out.proxEntrada.data : null);
+    out.distribuicao = distribuicao(entidade, ctx, { itens: todos, semanadas: out.semanadas, ponte: out.quadro.ponte });
     return out;
   }
 
@@ -1427,7 +1580,7 @@ const FX = (function () {
   return {
     EPS, r2, num, parseValor, diasNoMes, dataDoDia, mesDe, diaDe, addMes, addDias, difDias, ultimoDia,
     semanas, semanaDe, contaPadrao, caixinhaPorFinalidade, normalizar, efeito, saldoConta,
-    realizadoDoItem, statusItem, PENDENTE, itensDoMes, recebidoPF, consomeConta, distribuicoesPF, modoCaixinha, aporteOpcional, necessidades, entradasPrevistas, linhaDoTempo, ponteProlabore, quadroMes, eventosCalendario, calendario,
+    realizadoDoItem, statusItem, PENDENTE, itensDoMes, recebidoPF, consomeConta, distribuicoesPF, modoCaixinha, aporteOpcional, necessidades, entradasPrevistas, linhaDoTempo, ponteProlabore, quadroMes, proximaEntrada, dinheiros, distribuicao, eventosCalendario, calendario,
     resumo, caixinha, composicao, semanadas, atendimentosPorData, receitaMaquiagem, divida,
     semanaFoco, metasCaixinhas, painelMes, proximasAcoes, hashRef, cicloAno, caixinhaAnual, anoCaixinha,
     casarExtrato, refExtrato, analiseMes, historico, copiarItens, previaItens, checarPlano,

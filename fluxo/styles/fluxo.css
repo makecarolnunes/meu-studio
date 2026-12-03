@@ -595,3 +595,65 @@ textarea.fi { resize: vertical; font-size: 15px; }
 .orc-efeito { font-size: .86rem; color: var(--text-muted); margin: 10px 0 12px; line-height: 1.5; }
 .orc-efeito b { color: var(--text); }
 .orc-mais { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center; margin: 4px 0 8px; }
+
+/* ── Hoje + Distribuir (etapa 2 · 2026-12) ─────────────────── */
+:root { --semanada: #A39A90; }
+/* Hoje · os cinco dinheiros (reservado · comprometido · semanada · livre) */
+.cd-bar { display: flex; gap: 2px; height: 10px; border-radius: 6px; overflow: hidden; background: var(--surface-2); margin: 14px 0 10px; }
+.cd-bar i { display: block; height: 100%; }
+.cd-res, .dot.d-res { background: var(--accent); }
+.cd-comp { background: var(--amber); }
+.cd-sem, .dot.d-sem { background: var(--semanada); }
+.cd-livre { background: var(--green); }
+.cd-leg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; }
+.cd-leg > span { display: flex; flex-wrap: wrap; align-items: center; font-size: .74rem; color: var(--text-muted); font-weight: 600; }
+.cd-leg b { flex-basis: 100%; font-size: 1rem; color: var(--text); font-weight: 700; margin-top: 2px; white-space: nowrap; }
+.cd-leg b.t-ok { color: var(--success); }
+.cd-leg .cd-neg { flex-basis: 100%; text-align: left; padding: 2px 0 0; font-size: .72rem; color: var(--danger); }
+/* Hoje · a única caixa de atenção */
+.atc { border: 0; padding: 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: center; }
+.atc-erro { background: var(--danger-soft); color: var(--danger); }
+.atc-alerta { background: var(--warning-soft); color: var(--t-alerta); }
+.atc-t { grid-column: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: .92rem; }
+.atc-v { font-weight: 750; white-space: nowrap; }
+.atc-s { grid-column: 1; font-size: .78rem; opacity: .85; }
+.atc .btn { grid-column: 2; grid-row: 1 / span 2; margin: 0; }
+/* Hoje · linhas que abrem (no computador já abertas) */
+.hj-lista { padding: 2px 16px; }
+details.hj + details.hj { border-top: 1px solid var(--border); }
+.hj > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 0; cursor: pointer; list-style: none; }
+.hj > summary::after { content: "›"; color: var(--text-subtle); font-size: 1.1rem; transition: transform .15s; margin-left: -4px; }
+.hj[open] > summary::after { transform: rotate(90deg); }
+.hj-n { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.hj-n b { font-size: .92rem; font-weight: 650; }
+.hj-n small { font-size: .76rem; color: var(--text-muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hj-v { font-size: .98rem; font-weight: 700; white-space: nowrap; }
+.hj-d { padding: 0 0 12px; }
+.hj-d > .btn.lote { width: 100%; }
+.kv.tot { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
+.kv.tot span { color: var(--text); font-weight: 650; }
+/* Distribuir · folga do mês × referência */
+.fg-bar { position: relative; height: 8px; border-radius: 5px; background: var(--surface-2); margin: 14px 0 8px; }
+.fg-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--green); }
+.fg-bar em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-muted); }
+/* Distribuir · cada recebimento numa barra só */
+.dist .row h3 { margin-bottom: 0; }
+.rc-bar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-2); margin: 12px 0 8px; }
+.rc-bar i { display: block; height: 100%; }
+.rc-dist { background: var(--brand); }
+.rc-pend { background: var(--amber); }
+.rc-folga { background: var(--green); }
+.rc-bar.tracejada { background: transparent; outline: 1.5px dashed var(--border-strong); outline-offset: -1.5px; }
+.rc-bar.tracejada i { opacity: .45; }
+.rc-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: .74rem; color: var(--text-muted); font-weight: 600; }
+.rc-3 b { display: block; font-size: .95rem; color: var(--text); font-weight: 700; margin-top: 1px; white-space: nowrap; }
+.rc-3 b.t-ok { color: var(--success); }
+.rc-3 b.t-erro { color: var(--danger); }
+.rc-pv { margin-top: 8px; }
+details.dest { margin-top: 10px; border-top: 1px solid var(--border); }
+details.dest > summary { display: flex; align-items: center; gap: 6px; padding: 11px 0 4px; cursor: pointer; list-style: none; font-size: .86rem; font-weight: 650; }
+details.dest > summary::after { content: "›"; margin-left: auto; color: var(--text-subtle); font-size: 1.05rem; transition: transform .15s; }
+details.dest[open] > summary::after { transform: rotate(90deg); }
+.q-ev.dst.feito .q-t { color: var(--text-muted); }
+.rc-bt { width: 100%; margin-top: 10px; }
+.dist-links { display: flex; gap: 20px; justify-content: center; margin: 4px 0 16px; }

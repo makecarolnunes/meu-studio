@@ -12,7 +12,7 @@
 // ════════════════════════════════════════════════════════════
 
 const TELAS = { inicio: telaInicio, plano: telaPlano, caixinhas: telaCaixinhas, movs: telaMovs, conciliar: telaConciliar,
-  mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario, orcamento: telaOrcamento };
+  mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario, orcamento: telaOrcamento, distribuir: telaDistribuir };
 
 function render() {
   UI.tab = TAB_ALIAS[UI.tab] || UI.tab;
@@ -68,68 +68,199 @@ function cartaoPFBloqueado() {
 }
 
 // ══ HOJE ═════════════════════════════════════════════════
+// Nível 1: livre até o próximo recebimento. Nível 2: a barra dos cinco
+// dinheiros (reservado · comprometido · semanada · livre; na conta =
+// comprometido + semanada + livre). No máximo UMA caixa de atenção. O resto
+// em linhas que abrem (no computador, abertas). Números: FX.dinheiros e
+// FX.distribuicao (painel do mês).
+const telaGrande = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(min-width: 960px)').matches;
+function abertoPadrao(k) { return UI.aberto[k] != null ? !!UI.aberto[k] : telaGrande(); }
+function linhaHoje(o) {
+  const k = o.k;
+  return `<details class="hj ${o.cls || ''}" ${abertoPadrao(k) ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
+    <summary><span class="hj-n"><b>${o.titulo}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span><span class="hj-v ${o.cor || ''}">${o.valor}</span></summary>
+    <div class="hj-d">${o.corpo || ''}</div></details>`;
+}
+
 function telaInicio() {
   if (pfTravada()) return cartaoPFBloqueado() + linkOutraEnt();
   const P = painel();
   let h = '';
   if (!stPlano(UI.mes)) h += `<div class="aviso">Sem plano em ${nomeMes(UI.mes)}. <button class="lnk" onclick="go('plano')">Criar</button></div>`;
+  if (!P.quadro.atual) return h + hojeOutroMes(P);
+  const sem = linhaSemanada(P);
   return h + `<div class="cols">
-    <div>${cartaoSemana(P)}${cartaoAcoes(P)}</div>
-    <div>${cartaoComoEsta(P)}${cartaoDinheiro(P)}${linkOutraEnt()}</div>
+    <div>${cartaoLivre(P)}${caixaAtencao(P)}${sem ? `<section class="card hj-lista">${sem}</section>` : ''}</div>
+    <div>${cartaoAte(P)}${linkOutraEnt()}</div>
   </div>`;
 }
 
-// 1º bloco: quanto ainda posso gastar (semanada da semana em foco)
-function cartaoSemana(P) {
-  const w = P.semana, cx = P.semanadas && P.semanadas.caixinha;
-  if (!w) {
-    const Q = P.quadro, livre = Q.atual ? Q.livre : P.resumo.disponivel;
-    return `<section class="card hero">
-      <div class="eyebrow">Livre para usar${info('Pode usar sem faltar para nada do mês, contando o que ainda vai entrar.')}</div>
-      <div class="hero-v ${livre < 0 ? 'neg' : ''}">${brl(livre)}</div></section>`;
-  }
-  const passou = w.acima > FX.EPS;
-  const nivel = passou ? 'erro' : (w.orcamento > 0 && w.gasto >= w.orcamento * 0.85 ? 'alerta' : 'ok');
-  const quando = w.atual ? 'esta semana' : `semana ${w.semana.n}`;
-  return `<section class="card hero hero-${nivel}">
-    <div class="row"><div class="eyebrow">Semanada · ${quando} <span>${w.semana.label.replace(' a ', '–')}</span></div>
-      <button class="lnk sm" onclick="abrirCaixinha('${cx.id}')">Semanas ›</button></div>
-    <div class="hero-v ${passou ? 'neg' : ''}">${passou ? brl(w.acima) : brl(w.podeGastar)}</div>
-    <div class="hero-s">${passou ? `<b class="neg">acima</b> do orçamento da semana` : w.atual ? 'ainda pode gastar nesta semana' : 'disponível nesta semana'}</div>
-    ${barra(w.gasto, w.orcamento, nivel)}
-    <div class="row sm hero-l"><span>Gasto <b>${brl(w.gasto)}</b> de ${brl(w.orcamento)}</span></div>
-    <div class="acoes2"><button class="btn sec" onclick="formGasto('${UI.ent}','${cx.id}')">+ Gasto</button>
-      <button class="btn sec" onclick="abrirCaixinha('${cx.id}')">Ver semanas</button></div>
+// Mês que não é o atual: só o planejado (Hoje é sempre o mês de hoje)
+function hojeOutroMes(P) {
+  const atual = FX.mesDe(stHoje());
+  return `<div class="aviso">Hoje mostra ${nomeMes(atual)}. <button class="lnk" onclick="UI.mes='${atual}';render()">Voltar para hoje</button></div>
+    ${cartaoPlanejado(P.quadro)}
+    <button class="btn sec" onclick="go('distribuir')">Distribuir ${nomeMes(UI.mes).split(' ')[0].toLowerCase()}</button>${linkOutraEnt()}`;
+}
+
+// Conferido com o banco? (Plano e Hoje)
+function tagConferido(Q) {
+  const pc = Q.principal;
+  if (!pc) return '';
+  const ult = ST.conciliacoes.filter(x => x.contaId === pc.id)
+    .sort((a, b) => b.data.localeCompare(a.data) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  const quando = ult && ult.data > (Q.conferidoEm || '') ? ult.data : Q.conferidoEm;
+  const dif = ult && ult.data === quando && ult.tipo === 'conferencia' ? Number(ult.diferenca) || 0 : 0;
+  return Q.conferido
+    ? `<button class="tag-btn ${Math.abs(dif) > 0.004 ? 'alerta' : ''}" onclick="formConciliar('${pc.id}')">${Math.abs(dif) > 0.004 ? `diferença ${brl(dif)}` : `conferido ${quando === stHoje() ? 'hoje' : dm(quando)}`}</button>`
+    : `<button class="tag-btn alerta" onclick="formConciliar('${pc.id}')">conferir com o banco</button>`;
+}
+
+// Nível 1 + os cinco dinheiros
+function cartaoLivre(P) {
+  const D = P.dinheiros, Q = P.quadro, pf = P.entidade === 'PF';
+  const ate = D.ate ? dm(D.ate) : dm(FX.ultimoDia(UI.mes));
+  const prox = P.proxEntrada;
+  const iLivre = D.ate
+    ? `Pode usar sem faltar para nada do mês.\nAs contas até ${ate} saem do que está na conta; as de depois, do ${prox ? FX.nomeItem(prox.item || { descricao: prox.titulo }) : 'próximo recebimento'}.`
+    : 'Pode usar sem faltar para nada até o fim do mês, contando o que ainda vai entrar.';
+  const passou = ((P.semanadas && P.semanadas.linhas) || []).filter(l => l.passada && l.acima > FX.EPS);
+  const tot = D.tudo > FX.EPS ? D.tudo : 0;
+  const pc = v => tot ? (Math.max(0, v) / tot * 100).toFixed(2) : 0;
+  const seg = (cls, rot, v, txt, ok, extra) => `<span><i class="dot ${cls}"></i>${rot}${info(txt)}<b class="${ok && v > 0.01 ? 't-ok' : ''}">${brl(v)}</b>${extra || ''}</span>`;
+  const neg = Q.caixinhasNegativas || [];
+  const negTxt = neg.length ? `<button class="lnk xs t-erro cd-neg" onclick="go('caixinhas')">${neg.length === 1 ? `${esc(neg[0].nome || 'caixinha')} negativa` : `${neg.length} caixinhas negativas`} ›</button>` : '';
+  const quem = D.ate ? `até ${ate}` : 'até o fim do mês';
+  return `<section class="card hero hj-livre">
+    <div class="row"><span class="eyebrow">Livre ${quem}${info(iLivre)}</span>${tagConferido(Q)}</div>
+    <div class="hero-v ${D.livre > 0.01 ? 't-ok' : ''}">${brl(D.livre)}</div>
+    <div class="hero-s">na conta ${brl(D.naConta)}${passou.length ? ` · ${passou.map(l => `S${l.semana.n} passou ${brlc(l.acima)}`).join(' · ')} · já descontado` : ''}</div>
+    ${tot ? `<div class="cd-bar" role="img" aria-label="Reservado, comprometido, semanada e livre">
+      <i class="cd-res" style="width:${pc(D.reservado)}%"></i><i class="cd-comp" style="width:${pc(D.comprometido)}%"></i><i class="cd-sem" style="width:${pc(D.semanada)}%"></i><i class="cd-livre" style="width:${pc(D.livre)}%"></i></div>` : ''}
+    <div class="cd-leg">
+      ${seg('d-res', 'Reservado', Math.max(0, D.reservado), 'Nas caixinhas, fora da conta. Não entra no livre.' + (neg.length ? '\nCaixinha negativa: gasto maior do que o que foi guardado nela.' : ''), false, negTxt)}
+      ${seg('comp', 'Comprometido', D.comprometido, `Contas e reservas que saem da conta ${quem}${pf ? '' : ', incluindo o pró-labore'}.` + (D.depois > 0.01 ? `\nInclui ${brl(D.depois)} para depois de ${ate}: o próximo recebimento não cobre tudo o que sai dele.` : ''))}
+      ${seg('d-sem', 'Semanada', D.semanada, `O que ainda dá para gastar nas semanas ${quem}.`)}
+      ${seg('livre', 'Livre', D.livre, 'O que sobra depois disso tudo. Usar não atrapalha nada.', true)}
+    </div>
   </section>`;
 }
 
-// 2º bloco: próximas ações (o que fazer, com o botão para registrar)
-const GRUPO_ACAO = { atencao: 'Passou do orçamento', atrasado: 'Ficou para trás', hoje: 'Hoje', semana: 'Ainda esta semana',
-  mes: 'Até o fim do mês', conferir: 'Conferir e organizar' };
-const LIMITE_GRUPO = { atencao: 99, atrasado: 3, hoje: 99, semana: 4, mes: 3, conferir: 99 };
-function cartaoAcoes(P) {
-  const lista = P.acoes;
-  const iAc = info('Nada é marcado como feito pela data: cada botão registra o que aconteceu de verdade.');
-  if (!lista.length) return `<section class="card"><h3>Próximas ações${iAc}</h3><div class="ok-linha">✓ Nada pendente em ${nomeMes(UI.mes)}.</div></section>`;
-  const grupos = {};
-  lista.forEach(a => (grupos[a.grupo] = grupos[a.grupo] || []).push(a));
-  let h = '';
-  Object.keys(GRUPO_ACAO).forEach(g => {
-    const arr = grupos[g];
-    if (!arr) return;
-    const k = 'ac-' + g, todos = UI.aberto[k], lim = LIMITE_GRUPO[g];
-    const vis = todos ? arr : arr.slice(0, lim);
-    const aps = g === 'atrasado' || g === 'hoje' ? arr.filter(a => a.tipo === 'item' && a.item.tipo === 'aporte') : [];
-    h += `<div class="ac-g g-${g}">
-      <div class="ac-gt"><span>${GRUPO_ACAO[g]} <span class="cnt">${arr.length}</span></span></div>
-      ${vis.map(linhaAcao).join('')}
-      ${arr.length > lim ? `<button class="lnk sm mais-l" onclick="UI.aberto['${k}']=!UI.aberto['${k}'];render()">${todos ? 'Mostrar menos' : `Ver mais ${arr.length - lim}`}</button>` : ''}
-      ${aps.length > 1 ? `<button class="btn sec lote" onclick="acComoPlanejado(${esc(JSON.stringify(aps.map(a => a.item.id)))})">Fiz as ${aps.length} reservas como planejado · ${brlc(aps.reduce((t, a) => t + a.valor, 0))}</button>` : ''}
-    </div>`;
-  });
-  const agora = lista.filter(a => ['atencao', 'atrasado', 'hoje'].includes(a.grupo)).length;
-  return `<section class="card acoes"><div class="row"><h3>Próximas ações${iAc}</h3>${agora ? `<span class="cnt alerta">${agora} para agora</span>` : ''}</div>${h}</section>`;
+// No máximo UMA caixa colorida, só quando pede decisão (a mais urgente)
+function caixaAtencao(P) {
+  const Q = P.quadro, D = P.dinheiros, w = P.semana, pf = P.entidade === 'PF', hoje = stHoje();
+  const box = (nivel, tit, valor, sub, botao) => `<section class="card atc atc-${nivel}">
+    <div class="atc-t"><b>${tit}</b>${valor ? `<b class="atc-v">${valor}</b>` : ''}</div>
+    ${sub ? `<div class="atc-s">${sub}</div>` : ''}${botao ? `<button class="btn mini" onclick="${botao[0]}">${botao[1]}</button>` : ''}</section>`;
+  if (Q.falta) return box('erro', 'Vai faltar dinheiro', brl(Q.falta.valor), `a partir de ${Q.falta.data === hoje ? 'hoje' : dm(Q.falta.data)}`, ["go('plano')", 'Ver no Plano']);
+  if (w && w.atual && w.estourou) return box('erro', 'Semanada passou do orçamento', '+' + brl(w.acima),
+    `semana ${w.semana.n} · gasto ${brl(w.gasto)} de ${brl(w.orcamento)}`, [`abrirCaixinha('${P.semanadas.caixinha.id}')`, 'Ver semanas']);
+  const venc = (D.pagar || []).filter(e => e.venc && e.venc < hoje && e.valor > FX.EPS);
+  if (venc.length) return box('erro', venc.length === 1 ? `${esc(venc[0].titulo)} venceu` : `${venc.length} contas vencidas`, brl(venc.reduce((t, e) => t + e.valor, 0)),
+    `desde ${dm(venc.map(e => e.venc).sort()[0])}`, venc.length === 1 && venc[0].item ? [`formExecutar('${venc[0].item.id}')`, 'Pagar'] : null);
+  const cx = P.acoes.find(a => a.tipo === 'caixinha');
+  if (cx) return box('erro', `${esc(cx.caixinha.nome)} passou do orçamento`, '+' + brl(cx.valor),
+    cx.metas.anual ? `usado no ano ${brl(cx.metas.anual.usado)} de ${brl(cx.metas.anual.metaAnual)}` : `usado ${brl(cx.metas.usado)}`, [`abrirCaixinha('${cx.caixinha.id}')`, 'Ver']);
+  if (pf && Q.proSemDinheiro > FX.EPS) {
+    const b = P.distribuicao.proximo;
+    return box('alerta', `${b ? esc(b.titulo) : 'Pró-labore'} pode vir menor`, '−' + brl(Q.proSemDinheiro),
+      'a PJ não tem esse valor nem com os clientes previstos no mês', ["setEnt('PJ')", 'Ver na PJ']);
+  }
+  const cli = !pf && P.acoes.find(a => a.tipo === 'clientes');
+  if (cli) return box('alerta', `${cli.qtd} recebimento${cli.qtd > 1 ? 's' : ''} sem confirmar`, brl(cli.valor), `a data passou · desde ${dm(cli.data)}`, ["go('conciliar')", 'Conferir']);
+  return '';
 }
+
+// Semanada da semana em foco
+function linhaSemanada(P) {
+  const w = P.semana, cx = P.semanadas && P.semanadas.caixinha;
+  if (!w || !cx) return '';
+  const passou = w.acima > FX.EPS;
+  const nivel = passou ? 'erro' : (w.orcamento > 0 && w.gasto >= w.orcamento * 0.85 ? 'alerta' : 'ok');
+  const dias = w.atual ? FX.difDias(w.semana.fim, stHoje()) + 1 : 0;
+  const porDia = w.atual && w.podeGastar > FX.EPS && dias > 0 ? w.podeGastar / dias : 0;
+  return linhaHoje({ k: 'hj-sem', cls: 'hj-sem', titulo: w.atual ? 'Semanada da semana' : `Semanada · semana ${w.semana.n}`,
+    sub: `S${w.semana.n} · ${w.semana.label.replace(' a ', '–')} · gasto ${brlc(w.gasto)}`,
+    valor: passou ? `${brlc(w.acima)} acima` : brlc(w.podeGastar), cor: 't-' + nivel,
+    corpo: `${barra(w.gasto, w.orcamento, nivel)}
+      <div class="kv"><span>Orçamento da semana</span><b>${brl(w.orcamento)}</b></div>
+      ${porDia ? `<div class="kv"><span>Pode gastar por dia</span><b>${brl(porDia)}</b></div>` : ''}
+      <div class="acoes2"><button class="btn sec" onclick="formGasto('${UI.ent}','${cx.id}')">+ Gasto</button>
+        <button class="btn sec" onclick="abrirCaixinha('${cx.id}')">Ver semanas</button></div>` });
+}
+
+// Até o próximo recebimento: a pagar · a guardar · o recebimento · conferir
+function cartaoAte(P) {
+  const D = P.dinheiros, pf = P.entidade === 'PF', hoje = stHoje();
+  const quem = D.ate ? `até ${dm(D.ate)}` : 'no mês';
+  const prox = arr => { const v = arr.filter(e => e.venc && e.venc < hoje); return v.length ? `<span class="t-erro">venceu ${dm(v.map(e => e.venc).sort()[0])}</span>` : arr.length ? dm(arr[0].data === hoje ? hoje : arr[0].data) : ''; };
+  const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
+  let h = linhaHoje({ k: 'hj-pagar', titulo: `A pagar ${quem}`, valor: brlc(D.totalPagar),
+    sub: D.pagar.length ? `${plural(D.pagar.length, 'conta', 'contas')} · ${prox(D.pagar)}` : 'nada',
+    corpo: D.pagar.length ? D.pagar.map(linhaEvento).join('') : `<div class="ok-linha">✓ Nada a pagar ${quem}.</div>` });
+  // a guardar: se não tem nada antes do recebimento, mostra a próxima depois dele
+  const depois = !D.guardar.length && D.ate ? (P.quadro.eventos || []).find(e => e.lado === 'sai' && e.tipo === 'aporte' && e.data >= D.ate) : null;
+  const jaPode = D.guardar.filter(e => e.item && e.data <= hoje);
+  const lote = jaPode.length > 1 ? `<button class="btn sec lote" onclick="acComoPlanejado(${esc(JSON.stringify(jaPode.map(e => e.item.id)))})">Fiz as ${jaPode.length} reservas como planejado · ${brlc(jaPode.reduce((t, e) => t + e.valor, 0))}</button>` : '';
+  h += linhaHoje({ k: 'hj-guardar', titulo: `A guardar ${quem}`, valor: brlc(D.totalGuardar), cor: D.totalGuardar > 0.01 ? '' : 'muted',
+    sub: D.guardar.length ? `${plural(D.guardar.length, 'reserva', 'reservas')} · ${prox(D.guardar)}` : depois ? `${esc(depois.titulo)} no dia ${dm(depois.data)}` : 'nada',
+    corpo: D.guardar.length ? D.guardar.map(linhaEvento).join('') + lote : `<div class="ok-linha">✓ Nada a guardar ${quem}.</div>` });
+  h += pf ? linhaRecebimento(P) : linhaProlabore(P) + linhaClientes(P);
+  h += linhaConferir(P);
+  return `<section class="card hj-lista">${h}</section>`;
+}
+
+// PF: o próximo recebimento e para onde ele vai
+function linhaRecebimento(P) {
+  const b = P.distribuicao.proximo;
+  if (!b) return '';
+  const rc = b.recebimento, neg = b.folga < -FX.EPS;
+  const sub = [b.podeVir != null ? `<span class="t-alerta">${b.podeVir > 0.01 ? `pode vir ${brlc(b.podeVir)} de ${brlc(b.previsto)}` : 'a PJ ainda não tem'}</span>` : `destino ${brlc(b.distribuido + b.pendente)}`,
+    neg ? `<span class="t-erro">falta ${brlc(-b.folga)}</span>` : `folga ${brlc(b.folga)}`].join(' · ');
+  return linhaHoje({ k: 'hj-rec', titulo: `${esc(b.titulo)} · ${dm(b.data)}`, sub, valor: brlc(b.estado === 'parcial' ? b.falta : b.previsto),
+    corpo: `${b.estado === 'parcial' ? `<div class="kv"><span>Já recebido</span><b>${brl(b.recebido)}</b></div>` : ''}
+      ${b.podeVir != null ? `<div class="kv"><span>Pode vir${info('A PJ não tem o pró-labore inteiro nem com os clientes previstos no mês.')}</span><b class="t-alerta">${brl(b.podeVir)}</b></div>` : ''}
+      ${b.destinos.map(d => `<div class="kv"><span>${esc(d.titulo)}</span><b>${brl(d.distribuido + d.pendente)}</b></div>`).join('')}
+      <div class="kv tot"><span>${neg ? 'Falta' : 'Folga'}</span><b class="${neg ? 't-erro' : 't-ok'}">${brl(Math.abs(b.folga))}</b></div>
+      <div class="acoes2">${rc && b.falta > FX.EPS ? `<button class="btn sec" onclick="formExecutar('${rc.id}')">Recebi</button>` : ''}
+        <button class="btn sec" onclick="go('distribuir')">Distribuir</button></div>` });
+}
+
+// PJ: o pró-labore (ponte PJ → PF)
+function linhaProlabore(P) {
+  const p = P.quadro.ponte;
+  if (!p || p.previsto <= 0.01) return '';
+  const completo = p.falta <= 0.01, i = p.proximo;
+  const sub = completo ? '✓ completo' : [i ? `${esc(FX.nomeItem(i).replace(/^Pró-labore\s*[—-]\s*/, ''))} · ${dm(i._data)}` : '',
+    p.naContaPJ != null ? `hoje dá ${brlc(p.podeHoje)}` : ''].filter(Boolean).join(' · ');
+  return linhaHoje({ k: 'hj-pro', titulo: 'Pró-labore para o pessoal', sub,
+    valor: completo ? brlc(p.transferido) : `falta ${brlc(p.falta)}`, cor: completo ? 't-ok' : '',
+    corpo: `<div class="kv"><span>Transferido</span><b>${brl(p.transferido)} de ${brl(p.previsto)}</b></div>
+      ${(p.encerradas || []).filter(x => x._faltou > 0.01).map(x => `<div class="kv"><span>${esc(FX.nomeItem(x))} · encerrada</span><b class="t-alerta">faltou ${brl(x._faltou)}</b></div>`).join('')}
+      ${p.naContaPJ != null && !completo ? `<div class="kv"><span>Dá para transferir hoje${info('O que está na conta PJ hoje, depois das contas da PJ que vencem antes (ordem do plano).')}</span><b>${brl(p.podeHoje)}</b></div>
+        <div class="kv"><span>Com os clientes previstos${info('Na PJ hoje: ' + brl(p.naContaPJ) + '\nClientes previstos no mês: ' + brl(p.aReceberPJ))}</span><b>${brl(p.podeNoMes)}</b></div>
+        ${p.semDinheiro > 0.01 ? `<div class="kv"><span>Sem dinheiro na PJ</span><b class="t-erro">${brl(p.semDinheiro)}</b></div>` : ''}` : ''}
+      ${!completo && i ? `<div class="acoes2"><button class="btn sec" onclick="formExecutar('${i.id}')">Transferir para o pessoal</button></div>` : ''}` });
+}
+
+// PJ: clientes que ainda vão pagar no mês
+function linhaClientes(P) {
+  const ev = (P.quadro.eventos || []).filter(e => e.lado === 'entra' && e.tipo === 'cliente');
+  if (!ev.length) return '';
+  const venc = ev.filter(e => e.venc && e.venc < stHoje());
+  return linhaHoje({ k: 'hj-cli', titulo: 'A receber de clientes', valor: brlc(ev.reduce((t, e) => t + e.valor, 0)), cor: 'q-in',
+    sub: `${ev.length} recebimento${ev.length > 1 ? 's' : ''}${venc.length ? ` · <span class="t-alerta">${venc.length} com a data passada</span>` : ''}`,
+    corpo: ev.map(linhaEvento).join('') });
+}
+
+// Conferir e organizar (saldos sem conferir, saídas sem categoria)
+function linhaConferir(P) {
+  const ac = P.acoes.filter(a => a.grupo === 'conferir');
+  if (!ac.length) return '';
+  return linhaHoje({ k: 'hj-conf', titulo: 'Conferir e organizar', valor: String(ac.reduce((t, a) => t + (a.qtd || 1), 0)), cor: 'muted',
+    sub: ac.map(a => a.tipo === 'conferir' ? 'saldos' : 'categorias').join(' · '), corpo: ac.map(linhaAcao).join('') });
+}
+
 function linhaAcao(a) {
   if (a.tipo === 'item') {
     const i = a.item, cx = i.caixinhaId ? stConta(i.caixinhaId) : null;
@@ -162,48 +293,110 @@ function linhaA(o) {
   </div>`;
 }
 
-// 3º bloco: como está o mês (receber → distribuir → gastar)
-function cartaoComoEsta(P) {
-  const pf = P.entidade === 'PF';
-  let h = `<section class="card"><h3>Como está ${nomeMes(UI.mes).split(' ')[0].toLowerCase()}</h3>`;
-  h += progresso({ rotulo: pf ? 'Receber · pró-labore e entradas' : 'Receber · clientes', feito: P.receber.recebido, total: P.receber.previsto,
-    modo: 'meta', verbo: 'recebido',
-    extra: [pf && P.receber.foraDoPlano > FX.EPS ? `<span class="muted">+ ${brl(P.receber.foraDoPlano)} fora do plano</span>` : '',
-      !pf && P.receber.vencido > FX.EPS ? `<span class="t-alerta">${brl(P.receber.vencido)} vencido sem confirmar</span>` : ''].join(''),
-    chave: 'pg-rec', rotDetalhe: 'Ver recebimentos',
-    detalhe: pf && P.receber.itens.length ? P.receber.itens.map(x => miniLinha(FX.nomeItem(x.item) + ' · dia ' + dm(x.item._data),
-      x.recebido, x.encerrado ? FX.num(x.item.valor) : x.previsto, x.encerrado && x.faltou > FX.EPS ? `encerrada · faltou ${brl(x.faltou)}` : x.falta > FX.EPS ? `falta ${brl(x.falta)}` : '✓',
-      x.falta > FX.EPS || x.faltou > FX.EPS ? 'alerta' : 'ok')).join('') : '' });
-  if (!pf) h += progresso({ rotulo: 'Pró-labore · para a sua conta pessoal', feito: P.prolabore.pago, total: P.prolabore.previsto,
-    modo: 'meta', verbo: 'transferido', chave: 'pg-pro', rotDetalhe: 'Ver parcelas',
-    detalhe: P.prolabore.itens.map(i => miniLinha(FX.nomeItem(i) + ' · dia ' + dm(i._data), Math.min(i._realizado, i.valor), i.valor,
-      i._status === 'encerrado' && i._faltou > FX.EPS ? `encerrada · faltou ${brl(i._faltou)}` : i._falta > FX.EPS ? `falta ${brl(i._falta)}` : '✓',
-      i._falta > FX.EPS || i._faltou > FX.EPS ? 'alerta' : 'ok')).join('') });
-  h += progresso({ rotulo: 'Juntar nas caixinhas', feito: P.reservar.transferido, total: P.reservar.meta, modo: 'meta',
-    verbo: 'destinado', chave: 'pg-res', rotDetalhe: 'Ver por caixinha',
-    detalhe: P.reservar.caixinhas.map(c => miniLinha(c.caixinha.nome, Math.min(c.destinado, c.meta), c.meta,
-      c.falta > FX.EPS ? `falta ${brl(c.falta)}` : '✓', c.falta > FX.EPS ? 'alerta' : 'ok', `abrirCaixinha('${c.caixinha.id}')`)).join('') });
-  h += progresso({ rotulo: 'Gastar · gastos do mês', feito: P.gastar.gasto, total: P.gastar.planejado, modo: 'limite', verbo: 'gasto',
-    extra: P.gastar.foraDoPlano > FX.EPS ? `<span class="muted">${brl(P.gastar.foraDoPlano)} direto da conta${info('Saídas sem caixinha e sem conta do plano (ex.: equipe).')}</span>` : '' });
-  return h + `</section>`;
-}
-function miniLinha(rot, feito, total, st, nivel, acao) {
-  return `<div class="mini-l" ${acao ? `onclick="${acao}"` : ''}><span>${esc(rot)}</span><span class="muted">${brlc(feito)} / ${brlc(total)}</span><b class="t-${nivel}">${st}</b></div>`;
+// ══ DISTRIBUIR ═══════════════════════════════════════════
+// Nível 1: folga do mês. Cada recebimento numa barra só: distribuído
+// (grafite) · pendente (âmbar) · folga (verde); tracejada enquanto o
+// dinheiro não chegou. Os destinos ficam recolhidos (abertos no computador).
+function telaDistribuir() {
+  const pf = UI.ent === 'PF';
+  let h = titulo('Distribuir', pf ? 'Cada recebimento e para onde vai, até o recebimento seguinte.\nFolga = o que sobra depois dos destinos.'
+    : 'O que entra dos clientes no mês e para onde vai.\nFolga = o que sobra depois de tudo o que sai da PJ.');
+  if (pfTravada()) return h + cartaoPFBloqueado();
+  if (!stPlano(UI.mes)) return h + `<div class="aviso">Sem plano em ${nomeMes(UI.mes)}. <button class="lnk" onclick="go('plano')">Criar</button></div>`;
+  const T = painel().distribuicao;
+  if (!T.blocos.length) return h + `<div class="card">${vazio('Sem recebimentos no plano de ' + nomeMes(UI.mes) + '.')}</div>`;
+  const esq = T.blocos.length > 1 ? T.blocos.slice(0, 1) : [], dir = T.blocos.slice(esq.length);
+  const links = `<div class="dist-links"><button class="lnk" onclick="go('plano')">Itens do plano ›</button><button class="lnk" onclick="go('calendario')">Calendário ›</button></div>`;
+  return h + `<div class="cols">
+    <div>${cartaoFolga(T, pf)}${esq.map((b, k) => cartaoRecebimento(b, k, pf)).join('')}</div>
+    <div>${dir.map((b, k) => cartaoRecebimento(b, k + esq.length, pf)).join('')}${links}</div>
+  </div>`;
 }
 
-// 4º bloco: dinheiro agora (saldo real — depende de saldo conferido)
-// Mesmos números do Plano (FX.quadroMes): na conta · nas caixinhas · livre
-function cartaoDinheiro(P) {
-  const r = P.resumo, Q = P.quadro, nc = r.naoConferidas.length;
-  const livre = Q.atual ? Q.livre : r.disponivel;
-  return `<section class="card">
-    <div class="row"><h3>Dinheiro agora</h3>${nc ? `<button class="tag-btn alerta" onclick="go('conciliar')">${nc} sem saldo conferido ›</button>` : '<span class="t-ok sm">✓ saldos conferidos</span>'}</div>
-    <div class="grid3"><div><span>Na conta</span><b>${brl(r.saldoBancario)}</b></div>
-      <div><span>Nas caixinhas</span><b>${brl(r.reservado)}</b></div>
-      <div><span>Livre${info('Pode usar sem faltar para nada do mês, contando o que ainda vai entrar.')}</span><b class="${livre > 0.01 ? 't-ok' : ''}">${brl(livre)}</b></div></div>
-    ${Q.atual && Q.falta ? `<div class="t-erro sm" style="margin-top:6px">Faltam ${brl(Q.falta.valor)} a partir de ${dm(Q.falta.data)} <button class="lnk sm" onclick="go('plano')">Ver no Plano ›</button></div>` : ''}
+function cartaoFolga(T, pf) {
+  const neg = T.folga < -FX.EPS;
+  const iF = pf ? `O que sobra dos recebimentos do mês depois dos destinos, já descontado o que passou do planejado.\nPlanejada: a folga do orçamento.\nReferência: ${Math.round(T.refPct * 100)}% da renda, só para comparar.`
+    : 'O que sobra dos clientes do mês (recebido + agendado) depois de tudo o que sai da PJ.\nPlanejada: com os destinos do plano.';
+  const w = v => T.ref > 0 ? Math.max(0, Math.min(100, v / T.ref * 100)).toFixed(1) : 0;
+  return `<section class="card hero">
+    <div class="eyebrow">${neg ? 'Falta no mês' : 'Folga do mês'}${info(iF)}</div>
+    <div class="hero-v ${neg ? 'neg' : ''}">${brl(Math.abs(T.folga))}</div>
+    ${pf && T.ref > 0 ? `<div class="fg-bar" role="img" aria-label="Folga do mês × referência"><i style="width:${w(T.folga)}%"></i><em style="left:${w(T.folgaPlanejada)}%"></em></div>` : ''}
+    <div class="hero-s">planejada ${brl(T.folgaPlanejada)}${pf && T.ref > 0 ? ` · referência ${Math.round(T.refPct * 100)}%: ${brl(T.ref)}` : ''}</div>
+    ${T.acima > FX.EPS ? `<div class="hero-s">${brl(T.acima)} acima do planejado · já descontado</div>` : ''}
   </section>`;
 }
+
+const PILL_REC = {
+  recebido: b => `<span class="pill ok">✓ recebido ${brlc(b.recebido)}</span>`,
+  parcial: b => `<span class="pill alerta">${brlc(b.recebido)} de ${brlc(b.previsto)}</span>`,
+  previsto: b => `<span class="pill">previsto ${brlc(b.previsto)}</span>`,
+  atrasado: b => `<span class="pill alerta">atrasado · ${brlc(b.previsto)}</span>`,
+  encerrado: b => `<span class="pill alerta">encerrada · faltou ${brlc(b.faltou)}</span>`,
+};
+function cartaoRecebimento(b, k, pf) {
+  const naoChegou = ['previsto', 'atrasado'].includes(b.estado), neg = b.folga < -FX.EPS;
+  const total = Math.max(b.base, b.distribuido + b.pendente, 0.01);
+  const pc = v => (Math.max(0, v) / total * 100).toFixed(2);
+  const folgaTxt = `<span>${neg ? 'Falta' : 'Folga'} <b class="${neg ? 't-erro' : 't-ok'}">${brlc(Math.abs(b.folga))}</b></span>`;
+  const p3 = naoChegou
+    ? `<span>A receber <b>${brlc(b.falta)}</b></span><span>Destino <b>${brlc(b.distribuido + b.pendente)}</b></span>${folgaTxt}`
+    : `<span>Distribuído <b>${brlc(b.distribuido)}</b></span><span>Pendente <b>${brlc(b.pendente)}</b></span>${folgaTxt}`;
+  const tit = pf ? `${esc(b.titulo)} · ${dm(b.data)}` : `Clientes · ${nomeMes(UI.mes).split(' ')[0].toLowerCase()}`;
+  const pill = pf ? PILL_REC[b.estado](b) : `<span class="pill ${b.agendado > FX.EPS ? '' : 'ok'}">recebido ${brlc(b.recebido)}</span>`;
+  const kd = 'dst-' + k;
+  return `<section class="card dist">
+    <div class="row"><h3>${tit}</h3>${pill}</div>
+    <div class="rc-bar ${naoChegou ? 'tracejada' : ''}" role="img" aria-label="Distribuído, pendente e folga">
+      <i class="rc-dist" style="width:${pc(b.distribuido)}%"></i><i class="rc-pend" style="width:${pc(b.pendente)}%"></i><i class="rc-folga" style="width:${pc(b.folga)}%"></i></div>
+    <div class="rc-3">${p3}</div>
+    ${!pf && b.agendado > FX.EPS ? `<div class="hero-s">agendado ${brl(b.agendado)}${b.vencido > FX.EPS ? ` · <span class="t-alerta">${brl(b.vencido)} com a data passada</span>` : ''}</div>` : ''}
+    ${b.podeVir != null ? `<div class="t-alerta sm rc-pv">${b.podeVir > 0.01 ? `pode vir ${brl(b.podeVir)} de ${brl(b.previsto)} · ` : ''}faltam ${brl(b.previsto - b.podeVir)} na PJ${info('A PJ não tem o pró-labore inteiro nem com os clientes previstos no mês.')}</div>` : ''}
+    <details class="dest" ${abertoPadrao(kd) ? 'open' : ''} ontoggle="UI.aberto['${kd}']=this.open">
+      <summary>Destinos <span class="muted">${b.destinos.length}</span></summary>
+      ${b.destinos.map(linhaDestino).join('') || vazio('Nada sai deste recebimento.')}
+    </details>
+    ${pf && b.recebimento && b.falta > FX.EPS && b.estado !== 'encerrado' ? `<button class="btn sec rc-bt" onclick="formExecutar('${b.recebimento.id}')">Recebi</button>` : ''}
+  </section>`;
+}
+
+function linhaDestino(d) {
+  const feito = d.pendente <= FX.EPS && d.tipo !== 'direto';
+  const dd = d.data ? dm(d.data) : '';
+  let sub = '', valor = brl(d.planejado), botao = '', abrir = '';
+  if (d.semana) {
+    sub = `gasto ${brlc(d.gasto)}${d.semana.atual ? ' · esta semana' : d.semana.passada ? '' : ' · ainda não começou'}`;
+    valor = d.distribuido > FX.EPS ? `${brlc(d.distribuido)} de ${brlc(d.planejado)}` : brl(d.planejado);
+    botao = `<button class="btn mini sec" onclick="abrirCaixinha('${d.caixinha.id}')">Ver</button>`;
+  } else if (d.modo === 'contas') {
+    sub = d.contas ? `pago ${brlc(d.pago)}${d.aPagar && d.aPagar.length ? ` · ${d.aPagar.length} a pagar` : ''}` : `usado ${brlc(d.pago || 0)}`;
+    botao = `<button class="btn mini sec" onclick="abrirCaixinha('${d.caixinha.id}')">Ver</button>`;
+  } else if (d.tipo === 'aporte') {
+    sub = feito ? `guardado ${brlc(d.distribuido)}` : `guardar dia ${dd}${d.distribuido > FX.EPS ? ` · ${brlc(d.distribuido)} feito` : ''}`;
+    if (!feito) botao = `<button class="btn mini" onclick="formExecutar('${d.item.id}')">Guardar</button>`;
+  } else if (d.tipo === 'pagamento') {
+    sub = feito ? `pago ${brlc(d.distribuido)}` : `pagar dia ${dd}`;
+    if (!feito) botao = `<button class="btn mini" onclick="formExecutar('${d.item.id}')">Pagar</button>`;
+  } else if (d.tipo === 'prolabore') {
+    sub = feito ? `transferido ${brlc(d.distribuido)}` : `dia ${dd}${d.distribuido > FX.EPS ? ` · ${brlc(d.distribuido)} feito` : ''}`;
+    if (!feito) botao = `<button class="btn mini" onclick="formExecutar('${d.item.id}')">Transferir</button>`;
+  } else if (d.tipo === 'direto') {
+    sub = `${d.movs.length} saída${d.movs.length > 1 ? 's' : ''} sem caixinha`;
+    valor = brl(d.distribuido); abrir = `go('movs')`;
+  } else if (d.tipo === 'previsto') {
+    sub = `${d.movs.length} saída${d.movs.length > 1 ? 's' : ''} previstas`;
+    valor = brl(d.pendente);
+  }
+  if (d.item) abrir = `formItem('${d.item.id}')`;
+  const ruim = d.acima > FX.EPS && d.modo !== 'guardar' && d.tipo !== 'aporte';
+  const pill = d.acima > FX.EPS && d.tipo !== 'direto' ? ` <span class="pill ${ruim || d.modo === 'semana' || d.modo === 'contas' ? 'erro' : ''}">+${brlc(d.acima)}</span>` : '';
+  return `<div class="q-ev dst ${feito ? 'feito' : ''}">
+    <div class="q-d">${d.semana ? 'S' + d.semana.semana.n : dd}</div>
+    <div class="q-m" ${abrir ? `onclick="${abrir}"` : ''}><div class="q-t">${feito ? '<span class="t-ok">✓</span> ' : ''}${esc(d.titulo)}${pill}</div><div class="q-s">${sub}</div></div>
+    <div class="q-r"><b>${valor}</b>${botao}</div>
+  </div>`;
+}
+
 function linkOutraEnt() {
   const o = UI.ent === 'PF' ? 'PJ' : 'PF';
   if (o === 'PF' && !ST.pfLiberado) return '';
@@ -266,14 +459,7 @@ function telaPlano() {
 function cartaoTenho(Q) {
   const pc = Q.principal;
   const pLivre = Q.naConta > 0 ? Math.round(Q.livre / Q.naConta * 100) : 0;
-  // última conferência com o banco (não só o saldo de abertura)
-  const ult = pc && ST.conciliacoes.filter(x => x.contaId === pc.id)
-    .sort((a, b) => b.data.localeCompare(a.data) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
-  const quando = ult && ult.data > (Q.conferidoEm || '') ? ult.data : Q.conferidoEm;
-  const dif = ult && ult.data === quando && ult.tipo === 'conferencia' ? Number(ult.diferenca) || 0 : 0;
-  const tag = pc ? (Q.conferido
-    ? `<button class="tag-btn ${Math.abs(dif) > 0.004 ? 'alerta' : ''}" onclick="formConciliar('${pc.id}')">${Math.abs(dif) > 0.004 ? `diferença ${brl(dif)}` : `conferido ${quando === stHoje() ? 'hoje' : dm(quando)}`}</button>`
-    : `<button class="tag-btn alerta" onclick="formConciliar('${pc.id}')">conferir com o banco</button>`) : '';
+  const tag = tagConferido(Q);
   return `<section class="card q-tenho">
     <div class="row"><span class="eyebrow">Na conta hoje${info('Saldo da conta ' + (pc ? pc.nome : '') + ': último saldo conferido com o banco + o que foi registrado depois.\nToque em "conferido" para comparar com o app do banco e ver a diferença.')}</span>${tag}</div>
     <div class="hero-v ${Q.naConta < 0 ? 'neg' : ''}">${brl(Q.naConta)}</div>
@@ -822,6 +1008,7 @@ const itemMenu = (t, d, fn, ico) => `<button class="aj" onclick="${fn}">${ico ? 
 function telaMais() {
   return titulo('Mais') + `<div class="card lista">
     ${itemMenu('Orçamento', 'O que você planeja por mês: contas, semanadas, reservas', "go('orcamento')", 'ajuste')}
+    ${itemMenu('Plano do mês', 'Cada item do mês: previsto, feito e o que falta', "go('plano')", 'plano')}
     ${itemMenu('Calendário', 'Saldo dia a dia até o mês que vem · simular uma compra', "go('calendario')", 'cal')}
     ${itemMenu('Conferir com o banco', 'Importar extrato e conferir saldos', "go('conciliar')", 'banco')}
     ${itemMenu('Dívidas', 'Saldos, parcelas e simulação de quitação', "go('dividas')", 'cartao')}

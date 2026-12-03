@@ -163,9 +163,9 @@ Níveis disponíveis: `'admin'` (acesso total) · `'view'` (reservado para uso f
 - Pró-labore = saída PJ `tipo 'Pró-labore'` natureza PESSOAL + entrada PF `sync_<id>` (mesmo id do trigger).
 - Saldo só a partir da conciliação (saldo real informado). Nunca semear saldo.
 - `/pessoal/` redireciona para `/fluxo/?ent=PF` (mesmas tabelas e login).
-- Telas: Hoje · Plano · Caixinhas · Movimentos/Conferir · Mais — menu lateral no computador, barra inferior no celular (`NAV` em `fluxo/scripts/ui.js`).
+- Telas: Hoje · Distribuir · Plano · Caixinhas · Movimentos/Conferir · Mais — menu lateral no computador, barra inferior no celular (`NAV` em `fluxo/scripts/ui.js`). Hoje = livre até o próximo recebimento + os cinco dinheiros; Distribuir = folga do mês + cada recebimento numa barra (distribuído · pendente · folga).
 - Orçamento-base (`cfg.orcamento`, `fluxo/scripts/orcamento.js`): o plano de cada mês é gerado dele; total da caixinha = soma das linhas; ajuste "só neste mês" não muda o orçamento-base.
-- Testes: `node fluxo/tests/cenarios.js`, `node fluxo/tests/orcamento.js` e `node fluxo/tests/navegador.js` (Chrome headless, banco falso).
+- Testes: `node fluxo/tests/cenarios.js`, `node fluxo/tests/orcamento.js`, `node fluxo/tests/distribuir.js` e `node fluxo/tests/navegador.js` (Chrome headless, banco falso).
 
 ### Orçamentos × Financeiro
 - Ao fechar orçamento: `finEntryCreate(entry)` cria entradas direto no Supabase `entries`
