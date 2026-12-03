@@ -13,7 +13,7 @@
 
 const TELAS = { inicio: telaInicio, plano: telaPlano, caixinhas: telaCaixinhas, movs: telaMovs, conciliar: telaConciliar,
   mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario, orcamento: telaOrcamento, distribuir: telaDistribuir,
-  gastos: telaGastos, reservas: telaReservas };
+  gastos: telaGastos, reservas: telaReservas, previsao: telaPrevisao };
 
 function render() {
   UI.tab = TAB_ALIAS[UI.tab] || UI.tab;
@@ -168,7 +168,7 @@ function caixaAtencao(P) {
   if (pf && Q.proSemDinheiro > FX.EPS) {
     const b = P.distribuicao.proximo;
     return box('alerta', `${b ? esc(b.titulo) : 'Pró-labore'} pode vir menor`, '−' + brl(Q.proSemDinheiro),
-      'a PJ não tem esse valor nem com os clientes previstos no mês', ["setEnt('PJ')", 'Ver na PJ']);
+      'a PJ não tem esse valor nem com os clientes agendados no mês', ["go('previsao')", 'Ver previsão']);
   }
   const cli = !pf && P.acoes.find(a => a.tipo === 'clientes');
   if (cli) return box('alerta', `${cli.qtd} recebimento${cli.qtd > 1 ? 's' : ''} sem confirmar`, brl(cli.valor), `a data passou · desde ${dm(cli.data)}`, ["go('conciliar')", 'Conferir']);
@@ -223,7 +223,8 @@ function linhaRecebimento(P) {
     neg ? `<span class="t-erro">falta ${brlc(-b.folga)}</span>` : `folga ${brlc(b.folga)}`].join(' · ');
   return linhaHoje({ k: 'hj-rec', titulo: `${esc(b.titulo)} · ${dm(b.data)}`, sub, valor: brlc(b.estado === 'parcial' ? b.falta : b.previsto),
     corpo: `${b.estado === 'parcial' ? `<div class="kv"><span>Já recebido</span><b>${brl(b.recebido)}</b></div>` : ''}
-      ${b.podeVir != null ? `<div class="kv"><span>Pode vir${info('A PJ não tem o pró-labore inteiro nem com os clientes previstos no mês.')}</span><b class="t-alerta">${brl(b.podeVir)}</b></div>` : ''}
+      ${b.podeVir != null ? `<div class="kv"><span>Pode vir${info('A PJ não tem o pró-labore inteiro nem com os clientes agendados no mês.')}</span><b class="t-alerta">${brl(b.podeVir)}</b></div>
+        <button class="lnk sm" onclick="go('previsao')">Previsão da PJ ›</button>` : ''}
       ${b.destinos.map(d => `<div class="kv"><span>${esc(d.titulo)}</span><b>${brl(d.distribuido + d.pendente)}</b></div>`).join('')}
       <div class="kv tot"><span>${neg ? 'Falta' : 'Folga'}</span><b class="${neg ? 't-erro' : 't-ok'}">${brl(Math.abs(b.folga))}</b></div>
       <div class="acoes2">${rc && b.falta > FX.EPS ? `<button class="btn sec" onclick="formExecutar('${rc.id}')">Recebi</button>` : ''}
@@ -243,7 +244,8 @@ function linhaProlabore(P) {
       ${(p.encerradas || []).filter(x => x._faltou > 0.01).map(x => `<div class="kv"><span>${esc(FX.nomeItem(x))} · encerrada</span><b class="t-alerta">faltou ${brl(x._faltou)}</b></div>`).join('')}
       ${p.naContaPJ != null && !completo ? `<div class="kv"><span>Dá para transferir hoje${info('O que está na conta PJ hoje, depois das contas da PJ que vencem antes (ordem do plano).')}</span><b>${brl(p.podeHoje)}</b></div>
         <div class="kv"><span>Com os clientes previstos${info('Na PJ hoje: ' + brl(p.naContaPJ) + '\nClientes previstos no mês: ' + brl(p.aReceberPJ))}</span><b>${brl(p.podeNoMes)}</b></div>
-        ${p.semDinheiro > 0.01 ? `<div class="kv"><span>Sem dinheiro na PJ</span><b class="t-erro">${brl(p.semDinheiro)}</b></div>` : ''}` : ''}
+        ${p.semDinheiro > 0.01 ? `<div class="kv"><span>Sem dinheiro na PJ</span><b class="t-erro">${brl(p.semDinheiro)}</b></div>
+          <button class="lnk sm" onclick="go('previsao')">Previsão da PJ ›</button>` : ''}` : ''}
       ${!completo && i ? `<div class="acoes2"><button class="btn sec" onclick="formExecutar('${i.id}')">Transferir para o pessoal</button></div>` : ''}` });
 }
 
@@ -310,7 +312,7 @@ function telaDistribuir() {
   const T = painel().distribuicao;
   if (!T.blocos.length) return h + `<div class="card">${vazio('Sem recebimentos no plano de ' + nomeMes(UI.mes) + '.')}</div>`;
   const esq = T.blocos.length > 1 ? T.blocos.slice(0, 1) : [], dir = T.blocos.slice(esq.length);
-  const links = `<div class="dist-links"><button class="lnk" onclick="go('plano')">Itens do plano ›</button><button class="lnk" onclick="go('calendario')">Calendário ›</button></div>`;
+  const links = `<div class="dist-links"><button class="lnk" onclick="go('plano')">Itens do plano ›</button><button class="lnk" onclick="go('calendario')">Calendário ›</button><button class="lnk" onclick="go('previsao')">Previsão da PJ ›</button></div>`;
   return h + `<div class="cols">
     <div>${cartaoFolga(T, pf)}${esq.map((b, k) => cartaoRecebimento(b, k, pf)).join('')}</div>
     <div>${dir.map((b, k) => cartaoRecebimento(b, k + esq.length, pf)).join('')}${links}</div>
@@ -355,7 +357,8 @@ function cartaoRecebimento(b, k, pf) {
       <i class="rc-dist" style="width:${pc(b.distribuido)}%"></i><i class="rc-pend" style="width:${pc(b.pendente)}%"></i><i class="rc-folga" style="width:${pc(b.folga)}%"></i></div>
     <div class="rc-3">${p3}</div>
     ${!pf && b.agendado > FX.EPS ? `<div class="hero-s">agendado ${brl(b.agendado)}${b.vencido > FX.EPS ? ` · <span class="t-alerta">${brl(b.vencido)} com a data passada</span>` : ''}</div>` : ''}
-    ${b.podeVir != null ? `<div class="t-alerta sm rc-pv">${b.podeVir > 0.01 ? `pode vir ${brl(b.podeVir)} de ${brl(b.previsto)} · ` : ''}faltam ${brl(b.previsto - b.podeVir)} na PJ${info('A PJ não tem o pró-labore inteiro nem com os clientes previstos no mês.')}</div>` : ''}
+    ${b.podeVir != null ? `<div class="t-alerta sm rc-pv">${b.podeVir > 0.01 ? `pode vir ${brl(b.podeVir)} de ${brl(b.previsto)} · ` : ''}faltam ${brl(b.previsto - b.podeVir)} na PJ${info('A PJ não tem o pró-labore inteiro nem com os clientes agendados no mês.')}
+        <button class="lnk xs" onclick="go('previsao')">previsão ›</button></div>` : ''}
     <details class="dest" ${abertoPadrao(kd) ? 'open' : ''} ontoggle="UI.aberto['${kd}']=this.open">
       <summary>Destinos <span class="muted">${b.destinos.length}</span></summary>
       ${b.destinos.map(linhaDestino).join('') || vazio('Nada sai deste recebimento.')}
@@ -735,6 +738,64 @@ function reservaMesAMes(id) {
   const cx = stConta(id);
   if (!cx) return;
   abrirModal(`<h2>${esc(cx.nome)} · no ano</h2>${detalheAno(FX.anoCaixinha(cx, stCtx(UI.mes)))}<button class="btn ghost" onclick="fecharModal()">Fechar</button>`);
+}
+
+// ══ PREVISÃO DA PJ (etapa 4) ═════════════════════════════
+// Só o que é certo (recebido + agendado) × o que o orçamento precisa (custos
+// da PJ + pró-labore), do mês de hoje até 3 meses à frente. A média dos
+// últimos meses aparece ao lado, só como referência — nunca soma (Carol,
+// 03/12). Sempre a partir de hoje, igual em PF e PJ. Números: FX.previsaoPJ.
+function dadosPrevisao() {
+  const { orc } = orcAtual();
+  return FX.previsaoPJ(stCtx(FX.mesDe(stHoje())), { meses: 4, necessario: m => ORC.resumo(orc, m).PJ });
+}
+const mesCurto = m => nomeMes(m).split(' ')[0].toLowerCase();
+function barraPrev(m, escala) {
+  const pc = v => Math.min(100, Math.max(0, v) / escala * 100).toFixed(2);
+  return `<span class="pv-bar" role="img" aria-label="Recebido e agendado × o que precisa">
+    <span class="pv-s"><i class="pv-rec" style="width:${pc(m.recebido)}%"></i><i class="pv-ag" style="width:${pc(m.agendado)}%"></i></span>
+    ${m.necessario > FX.EPS ? `<em class="pv-nec" style="left:${pc(m.necessario)}%"></em>` : ''}</span>`;
+}
+const iMedia = V => `Quanto entrou por mês, em média, nos últimos ${V.mesesMedia.length} meses (${mesCurto(V.mesesMedia[0])} a ${mesCurto(V.mesesMedia[V.mesesMedia.length - 1])}).\nSó para comparar: não entra na conta do que vai entrar.`;
+function telaPrevisao() {
+  const V = dadosPrevisao(), A = V.atual, temNec = A.necessario > FX.EPS, falta = temNec && A.falta > FX.EPS;
+  const escala = Math.max(1, ...V.meses.map(m => Math.max(m.certo, m.necessario)));
+  const iTela = 'O que já entrou e o que está agendado na PJ (Financeiro e Orçamentos) × o que o orçamento precisa (custos da PJ + pró-labore).\nSó conta o que é certo.';
+  const iHero = `Recebido ${brl(A.recebido)} + agendado ${brl(A.agendado)}.` + (temNec ? `\nPrecisa ${brl(A.necessario)} = custos da PJ ${brl(A.custos)} + pró-labore ${brl(A.prolabore)} (orçamento).` : '');
+  const hero = `<section class="card hero pv-hero">
+    <div class="eyebrow">${!temNec ? 'Agendado' : falta ? 'Falta agendar' : 'Sobra'} em ${mesCurto(A.mes)}${info(iHero)}</div>
+    <div class="hero-v ${falta ? 't-alerta' : temNec ? 't-ok' : ''}">${brl(!temNec ? A.certo : falta ? A.falta : A.sobra)}</div>
+    ${barraPrev(A, Math.max(A.certo, A.necessario, 1))}
+    <div class="hero-s"><span class="pv-nw">recebido + agendado ${brl(A.certo)}</span>${temNec ? ` · <span class="pv-nw">precisa ${brl(A.necessario)}</span>` : ''}</div>
+    ${V.mesesMedia.length ? `<div class="hero-s">média dos últimos ${V.mesesMedia.length} meses ${brl(V.media)}${info(iMedia(V))}</div>` : ''}
+  </section>`;
+  const leg = `<div class="pv-leg"><span><i class="dot pv-rec"></i>recebido</span><span><i class="dot pv-ag"></i>agendado</span><span><i class="pv-nec-k"></i>precisa</span></div>
+    ${V.mesesMedia.length ? `<div class="muted xs pv-media">média de ${V.mesesMedia.length} meses ${brl(V.media)} · ${V.mediaAtend} atendimentos/mês</div>` : ''}`;
+  return titulo('Previsão da PJ', iTela) + `<div class="cols">
+    <div>${hero}</div>
+    <div><section class="card hj-lista pv-lista"><div class="rs-cab"><span>Mês</span><span>${temNec ? 'falta agendar' : 'agendado'}</span></div>
+      ${V.meses.map(m => linhaPrevMes(m, escala, V)).join('')}${leg}</section></div>
+  </div>`;
+}
+function linhaPrevMes(m, escala, V) {
+  const k = 'pv-' + m.mes, temNec = m.necessario > FX.EPS, falta = temNec && m.falta > FX.EPS;
+  const aberto = UI.aberto[k] != null ? UI.aberto[k] : telaGrande() && m.k === 0;
+  const kv = (rot, v, i, cls) => `<div class="kv"><span>${rot}${i ? info(i) : ''}</span><b class="${cls || ''}">${brl(v)}</b></div>`;
+  let c = (m.k === 0 || m.recebido > FX.EPS ? kv(m.k === 0 ? 'Recebido até hoje' : 'Recebido', m.recebido) : '') +
+    kv(`Agendado até ${dm(FX.ultimoDia(m.mes))}`, m.agendado, m.atrasado > FX.EPS ? `Inclui ${brl(m.atrasado)} com a data passada, ainda sem confirmar.` : 'Clientes previstos no Financeiro e nos Orçamentos.');
+  if (temNec) c += kv('Precisa', m.necessario, `Custos da PJ ${brl(m.custos)} + pró-labore ${brl(m.prolabore)} (orçamento).`) +
+    `<div class="kv tot"><span>${falta ? 'Falta agendar' : 'Sobra'}</span><b class="${falta ? 't-alerta' : 't-ok'}">${brl(falta ? m.falta : m.sobra)}</b></div>`;
+  if (V.mesesMedia.length) c += kv('Média dos últimos meses', V.media, iMedia(V), 'muted');
+  c += `<div class="kv"><span>Atendimentos${info('Pela data do atendimento (cliente + data, sem repetir).')}</span><b>${m.atendimentos}${V.mediaAtend ? ` · média ${V.mediaAtend}` : ''}</b></div>`;
+  if (m.agendados.length) c += `<div class="sub-t">Agendados</div>${m.agendados.map(x => `<div class="mini-l lnk-l" onclick="formMov('${esc(x.key)}')">
+      <span>${dm(x.data)} · ${esc(x.cliente || 'Cliente')}${x.data < V.hoje ? ' <small class="t-alerta">data passada</small>' : ''}</span><span class="muted">${esc(x.tipoEntrada || '')}</span><b>${brlc(x.valor)}</b></div>`).join('')}`;
+  // mês que já está coberto: ✓; mês atual faltando: âmbar; meses à frente faltando: neutro (ainda vai agendar)
+  const val = !temNec ? brlc(m.certo) : falta ? brlc(m.falta) : '✓ ' + brlc(m.sobra);
+  const cor = !temNec ? '' : !falta ? 't-ok' : m.k === 0 ? 't-alerta' : '';
+  return `<details class="hj pv-m" id="${k}" ${aberto ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
+    <summary><span class="pv-n"><b>${mesCurto(m.mes)}</b>${m.k === 0 ? '<small>este mês</small>' : ''}</span>${barraPrev(m, escala)}
+      <span class="hj-v pv-v ${cor}">${val}<small>agendado ${brlc(m.certo)}</small></span></summary>
+    <div class="hj-d">${c}</div></details>`;
 }
 
 // ══ CAIXINHAS ════════════════════════════════════════════
@@ -1149,6 +1210,7 @@ const itemMenu = (t, d, fn, ico) => `<button class="aj" onclick="${fn}">${ico ? 
 function telaMais() {
   return titulo('Mais') + `<div class="card lista">
     ${itemMenu('Orçamento', 'O que você planeja por mês: contas, semanadas, reservas', "go('orcamento')", 'ajuste')}
+    ${itemMenu('Previsão da PJ', 'Agendado na PJ × o que o orçamento precisa, 4 meses', "go('previsao')", 'prev')}
     ${itemMenu('Plano do mês', 'Cada item do mês: previsto, feito e o que falta', "go('plano')", 'plano')}
     ${itemMenu('Calendário', 'Saldo dia a dia até o mês que vem · simular uma compra', "go('calendario')", 'cal')}
     ${itemMenu('Movimentos', 'Todos os lançamentos do mês', "go('movs')", 'setas')}
@@ -1455,11 +1517,14 @@ function telaOrcamento() {
     </section>`;
   } else {
     const J = R.PJ;
+    // o que já está certo no mês (recebido + agendado), se estiver nos 4 meses da previsão
+    const pm = dadosPrevisao().meses.find(x => x.mes === mes), dif = pm ? FX.r2(pm.certo - J.precisa) : null;
     h += `<section class="card hero">
-      <div class="eyebrow">Precisa entrar no mês <span>${mesC}</span>${info('Custos da empresa + pró-labore do mês.\nEntrada média (RAIO X PJ): ' + brl(J.receita) + '. A previsão pelo histórico e pela agenda vem na próxima etapa.')}</div>
+      <div class="eyebrow">Precisa entrar no mês <span>${mesC}</span>${info('Custos da empresa + pró-labore do mês.' + (pm ? '' : '\nEntrada média (RAIO X PJ): ' + brl(J.receita) + '.'))}</div>
       <div class="hero-v">${brl(J.precisa)}</div>
       <div class="row sm hero-l"><span>Custos <b>${brl(J.custos)}</b> · Pró-labore <b>${brl(J.prolabore)}</b></span>
-        <span class="muted">média ${brl(J.receita)} · sobra ${brl(J.folga)}</span></div>
+        ${pm ? `<button class="lnk sm" onclick="go('previsao')">agendado ${brl(pm.certo)} · <span class="${dif < -FX.EPS ? 't-alerta' : 't-ok'}">${dif < -FX.EPS ? 'falta agendar' : 'sobra'} ${brl(Math.abs(dif))}</span> ›</button>`
+          : `<span class="muted">média ${brl(J.receita)} · sobra ${brl(J.folga)}</span>`}</div>
     </section>`;
   }
   const grupos = R.grupos.filter(x => x.grupo.entidade === ent || (ent === 'PF' && x.grupo.modo === 'prolabore'));

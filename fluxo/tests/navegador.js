@@ -44,6 +44,20 @@ const titulo = t => console.log('\n■ ' + t);
       await AC.configurarInicial(mes); await AC.garantirMeses();
       for (const c of ST.contas.filter(c => c.tipo !== 'antiga'))
         await AC.conciliar(c.id, { data: FX.addDias(mes + '-01', -1), saldoBanco: c.tipo === 'corrente' ? '2500' : '0' });
+      // clientes da PJ: 6 meses de histórico (com a data do lançamento) + agendados → previsão da PJ
+      const U = [1000, 2000, 1500, 500, 2500, 1500]; let n = 0;
+      const ent = (dataPag, valor, status, criado, cliente) => DB.entries.upsert({ id: 'nv' + (++n), dataPag, dataServ: dataPag, cliente, tipo: 'Pagamento',
+        origem: 'Produção Social', valor: String(valor), status, createdAt: criado + 'T12:00:00', auto: false });
+      for (let j = 1; j <= 6; j++) {
+        const H = FX.addMes(mes, -j);
+        await ent(H + '-20', 3000, 'Realizado', FX.addMes(H, -1) + '-05', 'Noiva ' + j);
+        await ent(H + '-05', 500, 'Realizado', H + '-05', 'Cedo ' + j);
+        await ent(H + '-25', U[j - 1], 'Realizado', H + '-25', 'Avulsa ' + j);
+      }
+      await ent(mes + '-20', 1800, 'Previsto', FX.addMes(mes, -1) + '-10', 'Bia');
+      await ent(mes + '-28', 600, 'Previsto', FX.addMes(mes, -1) + '-12', 'Clara');
+      await ent(FX.addMes(mes, 1) + '-10', 1200, 'Previsto', FX.addMes(mes, -1) + '-20', 'Duda');
+      ST.entries = await DB.entries.list(); stInvalidar();
       UI.ent = 'PF'; UI.tab = 'inicio'; render();
     })()`);
     check('estrutura criada', (await b.js('ST.contas.length')) > 10);
@@ -170,7 +184,7 @@ const titulo = t => console.log('\n■ ' + t);
     await telaOk('Conferir com o banco', true, 'conciliar');
     check('barra inferior marca "Mais" na tela Conferir', await b.js(`document.querySelector('#tabs button[data-tab="mais"]').classList.contains('on')`));
     await b.foto(path.join(SAIDA, 'celular-conciliar.png'), true);
-    for (const [k, alvo] of [[1, 'orcamento'], [2, 'plano'], [3, 'calendario'], [4, 'movs'], [5, 'conciliar'], [6, 'caixinhas'], [7, 'dividas'], [8, 'analises'], [9, 'plano']]) {
+    for (const [k, alvo] of [[1, 'orcamento'], [2, 'previsao'], [3, 'plano'], [4, 'calendario'], [5, 'movs'], [6, 'conciliar'], [7, 'caixinhas'], [8, 'dividas'], [9, 'analises'], [10, 'plano']]) {
       await tocar('#tabs button[data-tab="mais"]', true);
       r = await tocar(`#view .card.lista .aj:nth-child(${k})`, true);
       check(`Mais › item ${k} por toque`, r.ok, r.motivo);
@@ -257,6 +271,16 @@ const titulo = t => console.log('\n■ ' + t);
     check('abrir a caixinha Sazonais leva a Reservas com a linha aberta', await b.js(`UI.tab === 'reservas' && (() => { const c = ST.contas.find(x => x.entidade === UI.ent && x.finalidade === 'sazonais'); const e = document.getElementById('rs-' + c.id); return !!e && e.open; })()`));
     await b.js(`(() => { const c = ST.contas.find(x => x.entidade === UI.ent && x.finalidade === 'semanada'); UI.aberto = {}; abrirCaixinha(c.id); })()`); await espera(120);
     check('abrir a semanada leva a Gastos com as semanas', await b.js(`UI.tab === 'gastos' && !!document.querySelector('details.hj[open] .semanas')`));
+    // Previsão da PJ: só o certo (recebido + agendado) × o que precisa; média só como referência
+    await b.js(`UI.aberto={};go('previsao')`); await espera(80);
+    check('Previsão: falta agendar (ou sobra) do mês em destaque', await b.js(`/Falta agendar em|Sobra em|Agendado em/i.test(document.querySelector('#view .hero').innerText)`));
+    check('Previsão: nada estimado na tela', await b.js(`!/estimad/i.test(document.getElementById('view').innerText)`));
+    check('barra inferior marca "Distribuir" na Previsão', await b.js(`document.querySelector('#tabs button[data-tab="distribuir"]').classList.contains('on')`));
+    check('Previsão: quatro meses, cada um com a barra', await b.js(`document.querySelectorAll('#view details.pv-m').length === 4 && document.querySelectorAll('#view details.pv-m .pv-bar').length === 4`));
+    r = await tocar('#view details.pv-m > summary', true);
+    check('Previsão: mês abre por toque com a composição', r.ok && (await b.js(`(() => { const d = document.querySelector('#view details.pv-m'); return d.open && ['Agendado', 'Precisa', 'Média'].every(k => d.innerText.includes(k)); })()`)), r.motivo);
+    check('Previsão: sem rolagem horizontal', await semOverflow());
+    await b.foto(path.join(SAIDA, 'celular-previsao.png'), true);
     await b.js(`UI.aberto={};go('inicio')`);
 
     titulo('Cenário: registrar um gasto e ver a semanada mudar na hora');
@@ -278,7 +302,7 @@ const titulo = t => console.log('\n■ ' + t);
 
     titulo('Tablet / celular deitado (800×600)');
     await b.tela(800, 600, true);
-    for (const id of ['inicio', 'distribuir', 'gastos', 'reservas', 'plano', 'conciliar']) { await b.js(`go('${id}')`); check(`${id}: sem rolagem horizontal`, await semOverflow()); }
+    for (const id of ['inicio', 'distribuir', 'gastos', 'reservas', 'previsao', 'plano', 'conciliar']) { await b.js(`go('${id}')`); check(`${id}: sem rolagem horizontal`, await semOverflow()); }
 
     // ── COMPUTADOR ────────────────────────────────────────
     titulo('Computador (1366×800): menu lateral esquerdo');
@@ -293,7 +317,7 @@ const titulo = t => console.log('\n■ ' + t);
     check('Distribuir no computador: destinos já abertos', await b.js(`[...document.querySelectorAll('details.dest')].every(d => d.open)`));
     await b.js(`go('inicio')`);
     const ids = await b.js(`[...document.querySelectorAll('#lateral .lat-nav button[data-tab]')].map(x => x.dataset.tab)`);
-    check('menu lateral tem todas as seções', ['inicio', 'distribuir', 'orcamento', 'plano', 'calendario', 'gastos', 'reservas', 'caixinhas', 'movs', 'conciliar', 'dividas', 'analises', 'ajustes'].every(i => ids.includes(i)), ids.join(','));
+    check('menu lateral tem todas as seções', ['inicio', 'distribuir', 'previsao', 'orcamento', 'plano', 'calendario', 'gastos', 'reservas', 'caixinhas', 'movs', 'conciliar', 'dividas', 'analises', 'ajustes'].every(i => ids.includes(i)), ids.join(','));
     for (const id of ids) {
       r = await tocar(`#lateral button[data-tab="${id}"]`, false);
       check(`clique em "${id}"`, r.ok, r.motivo);

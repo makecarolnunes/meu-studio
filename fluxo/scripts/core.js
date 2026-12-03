@@ -531,6 +531,50 @@ const FX = (function () {
       entra: somaV(ev.filter(e => e.lado === 'entra')), sai: somaV(ev.filter(e => e.lado === 'sai')) };
   }
 
+  // ── PREVISÃO DA PJ (etapa 4, Carol 03/12/2026) ──────────
+  // Só o que é certo: recebido + agendado, mês a mês, de hoje até `meses` à
+  // frente, × o que o orçamento precisa. A média dos últimos meses é só
+  // referência: NUNCA soma no que vai entrar (Carol: valor que ainda não
+  // existe confunde).
+  //   recebido → clientes já pagos no mês
+  //   agendado → clientes "Previsto" no mês (Financeiro e Orçamentos, inclui
+  //              restante de noiva); no mês atual, também os de data passada
+  //              (até 31 dias, como em entradasPrevistas)
+  //   media    → quanto entrou por mês nos últimos `historico` meses completos
+  //              (a partir do primeiro mês com lançamento)
+  // `necessario(mes)` (opcional) = { precisa, custos, prolabore } do orçamento.
+  // Atendimentos pela data do atendimento (cliente + data, sem repetir).
+  function previsaoPJ(ctx, opc) {
+    opc = opc || {};
+    const { movs, hoje } = ctx;
+    const base = mesDe(hoje), n = opc.meses || 4, nHist = opc.historico || 6;
+    const ent = movs.filter(m => m.tabela === 'entries' && m.data && m.valor > EPS);
+    const recebidoEm = M => somaV(ent.filter(m => m.realizado && mesDe(m.data) === M));
+    const primeiro = ent.length ? ent.map(m => mesDe(m.data)).sort()[0] : null;
+    const hist = [];
+    for (let j = nHist; j >= 1; j--) { const H = addMes(base, -j); if (primeiro && H >= primeiro) hist.push(H); }
+    const media = hist.length ? r2(hist.reduce((t, H) => t + recebidoEm(H), 0) / hist.length) : 0;
+    const porData = atendimentosPorData(ent);
+    const atend = M => Object.keys(porData).filter(d => mesDe(d) === M).reduce((t, d) => t + porData[d], 0);
+    const mediaAtend = hist.length ? Math.round(hist.reduce((t, H) => t + atend(H), 0) / hist.length) : 0;
+    const ini = addDias(`${base}-01`, -31);
+    const meses = [];
+    for (let k = 0; k < n; k++) {
+      const M = addMes(base, k), fim = ultimoDia(M);
+      const recebido = recebidoEm(M);
+      const agendados = ent.filter(m => !m.realizado && m.data <= fim && (k === 0 ? m.data >= ini : mesDe(m.data) === M))
+        .sort((a, b) => a.data.localeCompare(b.data));
+      const agendado = somaV(agendados), atrasado = somaV(agendados.filter(m => m.data < hoje));
+      const certo = r2(recebido + agendado);
+      const nec = opc.necessario ? opc.necessario(M) || {} : {};
+      const necessario = r2(num(nec.precisa));
+      meses.push({ mes: M, k, recebido, agendado, atrasado, agendados, certo, necessario,
+        custos: r2(num(nec.custos)), prolabore: r2(num(nec.prolabore)),
+        falta: r2(Math.max(0, necessario - certo)), sobra: r2(Math.max(0, certo - necessario)), atendimentos: atend(M) });
+    }
+    return { base, hoje, media, mediaAtend, mesesMedia: hist, meses, atual: meses[0] };
+  }
+
   // Pró-labore: a ponte PJ → PF. Quanto já foi, quanto falta e quanto a PJ
   // consegue pagar. O dinheiro da PJ é repartido na ordem do plano (data de
   // vencimento; no mesmo dia: contas > pró-labore > caixinhas > semanada):
@@ -1582,7 +1626,7 @@ const FX = (function () {
     semanas, semanaDe, contaPadrao, caixinhaPorFinalidade, normalizar, efeito, saldoConta,
     realizadoDoItem, statusItem, PENDENTE, itensDoMes, recebidoPF, consomeConta, distribuicoesPF, modoCaixinha, aporteOpcional, necessidades, entradasPrevistas, linhaDoTempo, ponteProlabore, quadroMes, proximaEntrada, dinheiros, distribuicao, eventosCalendario, calendario,
     resumo, caixinha, composicao, semanadas, atendimentosPorData, receitaMaquiagem, divida,
-    semanaFoco, metasCaixinhas, painelMes, proximasAcoes, hashRef, cicloAno, caixinhaAnual, anoCaixinha,
+    semanaFoco, metasCaixinhas, painelMes, previsaoPJ, proximasAcoes, hashRef, cicloAno, caixinhaAnual, anoCaixinha,
     casarExtrato, refExtrato, analiseMes, historico, copiarItens, previaItens, checarPlano,
     vigente, difMeses, nomeItem, semAcento, grupoDaCategoria, finalidadeDaCategoria, caixinhaDaCategoria,
     itemCompativel, automatizar, chaveExtrato, paresEstorno, tokensNome, candidatosRecebimento, sugerirCategoria, tipoInterno, regraAprendida,

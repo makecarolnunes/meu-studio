@@ -174,7 +174,7 @@ const movs = () => run('stMovs()');
   igual('item do plano que vem do orçamento abre "Mudar no orçamento"', modal().includes('Vem do orçamento') && modal().includes('Mudar no orçamento'), true);
   txt = ver(`UI.tab='plano';UI.aberto={'q-itens':true};render()`);
   igual('Plano: origem "orçamento" e botão Orçamento (no lugar de Modelo)', el('view').innerHTML.includes(`go('orcamento')`) && txt.includes('Origem: orçamento'), true);
-  for (const t of ['inicio', 'distribuir', 'gastos', 'reservas', 'plano', 'caixinhas', 'movs', 'calendario', 'mais', 'analises', 'dividas']) ver(`UI.tab='${t}';render()`);
+  for (const t of ['inicio', 'distribuir', 'gastos', 'reservas', 'previsao', 'orcamento', 'plano', 'caixinhas', 'movs', 'calendario', 'mais', 'analises', 'dividas']) ver(`UI.tab='${t}';render()`);
   ver(`UI.tab='orcamento';UI.ent='PJ';render()`); run(`UI.ent='PF'`);
   igual('nenhum erro de renderização', erros, 0);
 
