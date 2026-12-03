@@ -255,8 +255,153 @@ const ORC = (function () {
     return res;
   }
 
+  // ── GASTOS DO MÊS (tela Gastos — etapa 3, Carol 02/12/2026) ──
+  // Cada gasto realizado (classe despesa, competência no mês) cai num grupo
+  // do orçamento, nesta ordem: conta do plano (item 'orc:l:'/'orc:p:') →
+  // caixinha → categoria de alguma linha → "Fora do orçamento".
+  // Limite da categoria = soma das linhas dela no mês (com o ajuste do mês).
+  // Grupo anual (todas as linhas por trimestre/semestre/ano: Sazonais, Cursos
+  // e investimentos) mostra o ano: usado no ciclo até este mês × soma anual.
+  // Nível: âmbar a partir de 85% do limite, vermelho quando passa; sem limite
+  // = neutro. Aporte, resgate e fatura não são gasto (são transferências).
+  const ehAnual = (orc, g) => { const ls = linhasDe(orc, g.id).filter(l => l.ativo !== false); return ls.length > 0 && ls.every(l => (l.freq || 'mensal') !== 'mensal'); };
+  const nivelGasto = (gasto, limite) => !(limite > EPS) ? 'neutro' : gasto > limite + EPS ? 'erro' : gasto >= limite * 0.85 - EPS ? 'alerta' : 'ok';
+  const somaV = arr => r2(arr.reduce((t, m) => t + m.valor, 0));
+  const vivo = i => !['dispensado', 'reprogramado'].includes(i._status);
+  function gastos(orc, entidade, ctx) {
+    const { movs, itens, contas, mes, hoje, cfg } = ctx;
+    const grupos = orc.grupos.filter(g => g.entidade === entidade && !['prolabore', 'receita'].includes(g.modo));
+    const ids = new Set(grupos.map(g => g.id));
+    const porItem = {};
+    itens.forEach(i => { porItem[i.id] = i; });
+    const linhaDoItem = i => {
+      const x = String((i && i.origemItemId) || '').match(/^orc:[lp]:(.+)$/);
+      const l = x ? linha(orc, x[1]) : null;
+      return l && ids.has(l.grupoId) ? l : null;
+    };
+    const grupoDaCx = {};
+    grupos.forEach(g => { const cx = caixinhaDoGrupo(g, contas); if (cx && !grupoDaCx[cx.id]) grupoDaCx[cx.id] = g; });
+    const linhaDaCat = (cat, gid) => orc.linhas.find(l => (gid ? l.grupoId === gid : ids.has(l.grupoId)) && l.ativo !== false
+      && sa(l.categoria || l.nome) === sa(cat)) || null;
+    const nomeCat = l => l.categoria || l.nome;
+    // conta do plano → linha: pela chave do orçamento; item antigo (antes do
+    // orçamento-base), pela categoria dele dentro do grupo da caixinha
+    const linhaDe = i => {
+      const l = linhaDoItem(i);
+      if (l || !i || i.tipo !== 'pagamento') return l;
+      const gi = i.caixinhaId && grupoDaCx[i.caixinhaId];
+      return linhaDaCat(i.categoria || i.descricao, gi ? gi.id : null);
+    };
+    const ciclo = FX.cicloAno(mes, cfg);
+    const FORA = '_fora', B = {};
+    movs.forEach(m => {
+      if (m.entidade !== entidade || m.classe !== 'despesa' || !m.realizado) return;
+      const mm = FX.mesDe(m.competencia || m.data), doMes = mm === mes, noAno = mm >= ciclo.inicio && mm <= mes;
+      if (!doMes && !noAno) return;
+      const li = m.planoItemId ? linhaDe(porItem[m.planoItemId]) : null;
+      let g = li ? grupo(orc, li.grupoId) : (m.caixinhaId && grupoDaCx[m.caixinhaId]) || null;
+      if (!g) { const l = linhaDaCat(m.categoria); g = l ? grupo(orc, l.grupoId) : null; }
+      const l = li || (g ? linhaDaCat(m.categoria, g.id) : null);
+      const nome = l ? nomeCat(l) : (m.categoria || 'Outros'), k = sa(nome), gid = g ? g.id : FORA;
+      const b = (B[gid] = B[gid] || {}), c = (b[k] = b[k] || { nome, mes: [], ano: [] });
+      if (doMes) c.mes.push(m);
+      if (noAno) c.ano.push(m);
+    });
+    const itensMes = FX.itensDoMes(itens, mes, movs, hoje, cfg).filter(i => i.tipo === 'pagamento' && vivo(i));
+    const contasDe = (gid, k) => itensMes.filter(i => { const l = linhaDe(i); return l && l.grupoId === gid && sa(nomeCat(l)) === k; });
+    const out = grupos.map(g => {
+      const anualG = ehAnual(orc, g), ls = linhasDe(orc, g.id).filter(l => l.ativo !== false);
+      const cats = {};
+      ls.forEach(l => {
+        const k = sa(nomeCat(l)), c = (cats[k] = cats[k] || { nome: nomeCat(l), limite: 0, limiteMes: 0, dia: null, linhas: [] });
+        c.limite = r2(c.limite + (anualG ? anual(l) : valorNoMes(orc, l, mes)));
+        c.limiteMes = r2(c.limiteMes + valorNoMes(orc, l, mes));
+        if (l.dia && (c.dia == null || Number(l.dia) < c.dia)) c.dia = Number(l.dia);
+        c.linhas.push(l);
+      });
+      const b = B[g.id] || {};
+      Object.keys(b).forEach(k => { if (!cats[k]) cats[k] = { nome: b[k].nome, limite: 0, limiteMes: 0, dia: null, linhas: [] }; });
+      const categorias = Object.keys(cats).map(k => {
+        const c = cats[k], mv = b[k] || { mes: [], ano: [] };
+        const gastoMes = somaV(mv.mes), gastoAno = somaV(mv.ano), gasto = anualG ? gastoAno : gastoMes;
+        const contasC = contasDe(g.id, k);
+        return { nome: c.nome, limite: c.limite, limiteMes: c.limiteMes, dia: c.dia, linhas: c.linhas, gasto, gastoMes, gastoAno,
+          movs: (anualG ? mv.ano : mv.mes).slice().sort((x, y) => y.data.localeCompare(x.data)),
+          // conta com data paga no valor certo não é alerta: só passa ou não passa
+          nivel: !(c.limite > EPS) ? 'neutro' : contasC.length || g.modo === 'contas' ? (gasto > c.limite + EPS ? 'erro' : 'ok') : nivelGasto(gasto, c.limite),
+          contas: contasC, aPagar: contasC.filter(i => FX.PENDENTE(i._status) && i._falta > EPS) };
+      }).filter(c => c.limite > EPS || c.gasto > EPS || c.contas.length)
+        .sort((x, y) => g.modo === 'contas' ? (x.dia || 99) - (y.dia || 99) || x.nome.localeCompare(y.nome)
+          : (y.gasto - x.gasto) || (y.limite - x.limite) || x.nome.localeCompare(y.nome));
+      const planejadoMes = r2(ls.reduce((t, l) => t + valorNoMes(orc, l, mes), 0));
+      const planejado = anualG ? r2(categorias.reduce((t, c) => t + c.limite, 0)) : planejadoMes;
+      const gastoMes = r2(categorias.reduce((t, c) => t + c.gastoMes, 0));
+      const gasto = anualG ? r2(categorias.reduce((t, c) => t + c.gastoAno, 0)) : gastoMes;
+      return { grupo: g, id: g.id, nome: g.nome, modo: g.modo, caixinha: caixinhaDoGrupo(g, contas), anual: anualG, ciclo: anualG ? ciclo : null,
+        planejado, planejadoMes, gasto, gastoMes, categorias,
+        nivel: g.modo === 'contas' ? (gasto > planejado + EPS ? 'erro' : 'ok') : nivelGasto(gasto, planejado),
+        perto: categorias.filter(c => c.nivel === 'alerta').length, acima: categorias.filter(c => c.nivel === 'erro').length,
+        aPagar: [].concat(...categorias.map(c => c.aPagar)).sort((x, y) => x._data.localeCompare(y._data)) };
+    }).filter(x => x.planejado > EPS || x.gasto > EPS);
+    const bf = B[FORA] || {};
+    const fora = Object.keys(bf).map(k => {
+      const v = somaV(bf[k].mes);
+      return { nome: bf[k].nome, limite: 0, limiteMes: 0, dia: null, linhas: [], gasto: v, gastoMes: v, gastoAno: v,
+        movs: bf[k].mes.slice().sort((x, y) => y.data.localeCompare(x.data)), nivel: 'neutro', contas: [], aPagar: [] };
+    }).filter(c => c.gastoMes > EPS).sort((x, y) => y.gasto - x.gasto);
+    if (fora.length) {
+      const v = r2(fora.reduce((t, c) => t + c.gasto, 0));
+      out.push({ grupo: null, id: FORA, nome: 'Fora do orçamento', modo: 'fora', caixinha: null, anual: false, ciclo: null, planejado: 0, planejadoMes: 0,
+        gasto: v, gastoMes: v, categorias: fora, nivel: 'neutro', perto: 0, acima: 0, aPagar: [] });
+    }
+    const planejado = r2(out.reduce((t, x) => t + x.planejadoMes, 0)), gasto = r2(out.reduce((t, x) => t + x.gastoMes, 0));
+    return { entidade, mes, grupos: out, planejado, gasto, nivel: nivelGasto(gasto, planejado) };
+  }
+
+  // ── RESERVAS DO MÊS (tela Reservas — etapa 3) ────────────
+  // Uma linha por caixinha que não é semanada (semanada fica em Gastos).
+  // Falta guardar = o pendente dos destinos de aporte do Distribuir, então as
+  // duas telas sempre batem: contas → guardar na caixinha OU pagar direto da
+  // conta; juntar → guardado + gasto direto nas categorias dela.
+  // Os seis números: meta do mês · guardado · falta · usado no mês · de
+  // meses anteriores · saldo hoje. Caixinha anual: orçamento do ano por
+  // categoria (linhas do orçamento) × usado no ano.
+  function reservas(orc, P, ctx) {
+    const { contas, mes } = ctx, ent = P.entidade;
+    const dest = [];
+    ((P.distribuicao && P.distribuicao.blocos) || []).forEach(b => b.destinos.forEach(d => {
+      if (d.tipo === 'aporte' && d.caixinha && d.modo !== 'semana') dest.push(d);
+    }));
+    const linhas = (P.caixinhas || []).filter(c => FX.modoCaixinha(c.caixinha) !== 'semana').map(c => {
+      const cx = c.caixinha, ds = dest.filter(d => d.caixinha.id === cx.id);
+      const s = k => r2(ds.reduce((t, d) => t + (d[k] || 0), 0));
+      const pend = ds.filter(d => d.pendente > EPS).sort((a, b) => String(a.data).localeCompare(String(b.data)));
+      const g = orc ? orc.grupos.find(x => x.entidade === ent && ['contas', 'reserva'].includes(x.modo) && (caixinhaDoGrupo(x, contas) || {}).id === cx.id) || null : null;
+      let categorias = [];
+      if (c.anual) {
+        const ls = g ? linhasDe(orc, g.id).filter(l => l.ativo !== false) : [], porCat = {};
+        ls.forEach(l => { const nome = l.categoria || l.nome, k = sa(nome); porCat[k] = porCat[k] || { nome, anual: 0, usado: 0 }; porCat[k].anual = r2(porCat[k].anual + anual(l)); });
+        c.anual.categorias.forEach(x => { const k = sa(x.nome); porCat[k] = porCat[k] || { nome: x.nome, anual: ls.length ? 0 : num(x.anual), usado: 0 }; porCat[k].usado = r2(porCat[k].usado + x.usado); });
+        categorias = Object.values(porCat).map(x => Object.assign(x, { resta: r2(x.anual - x.usado) }))
+          .sort((a, b) => (b.usado - a.usado) || (b.anual - a.anual));
+      }
+      const meta = ds.length ? s('planejado') : c.meta, falta = s('pendente');
+      const metaAno = c.anual ? c.anual.metaAnual : null;   // a mesma do bloco "No ano"
+      return { caixinha: cx, modo: FX.modoCaixinha(cx), grupo: g, meta, guardado: c.transferido, destinado: s('distribuido'), falta,
+        usado: c.usado, usadoDireto: c.usadoDireto, anteriores: c.saldoInicio, saldo: c.saldoAtual, conferido: c.conferido,
+        anual: c.anual, metaAno, categorias, usos: c.usos, destinos: ds, aPagar: [].concat(...ds.map(d => d.aPagar || [])),
+        proximo: pend.length ? pend[0].item : null, ate: pend.length ? pend[pend.length - 1].data : null,
+        primeira: ds.length ? ds.map(d => d.data).sort()[0] : null, ok: meta > EPS && falta <= EPS };
+    }).filter(r => r.meta > EPS || Math.abs(r.saldo) > EPS || r.usado > EPS)
+      .sort((a, b) => (a.primeira || '9999').localeCompare(b.primeira || '9999') || a.caixinha.nome.localeCompare(b.caixinha.nome));
+    const datas = linhas.filter(r => r.falta > EPS && r.ate).map(r => r.ate).sort();
+    return { entidade: ent, mes, linhas, meta: r2(linhas.reduce((t, r) => t + r.meta, 0)), falta: r2(linhas.reduce((t, r) => t + r.falta, 0)),
+      reservado: r2(linhas.reduce((t, r) => t + Math.max(0, r.saldo), 0)), ate: datas.length ? datas[datas.length - 1] : null,
+      negativas: linhas.filter(r => r.saldo < -EPS) };
+  }
+
   return { FREQ, FREQ_ROT, MODO_ROT, ativo, mensal, anual, fimDe, vigente, ajusteDe, grupo, linha, linhasDe, valorNoMes, estadoNoMes,
-    caixinhaDoGrupo, semanaDoDia, gerarItensMes, resumo, sazonaisCfg, doModelo, planejarSync };
+    caixinhaDoGrupo, semanaDoDia, gerarItensMes, resumo, sazonaisCfg, doModelo, planejarSync, gastos, reservas, nivelGasto };
 })();
 
 if (typeof module !== 'undefined') module.exports = ORC;

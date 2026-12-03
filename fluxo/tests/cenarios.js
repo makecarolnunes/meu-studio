@@ -780,7 +780,7 @@ const ctxM = (mes, hoje) => run(`stCtx(${JSON.stringify(mes)}, ${JSON.stringify(
   let erros = 0;
   const tenta = (nome, code) => { try { run(code); } catch (e) { erros++; console.log(`   ✗ ${nome}: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); } };
   for (const mes of ['2026-12', '2027-01', '2026-11']) for (const ent of ['PF', 'PJ'])
-    for (const tab of ['inicio', 'distribuir', 'plano', 'calendario', 'caixinhas', 'movs', 'conciliar', 'mais', 'dividas', 'analises', 'ajustes', 'mes', 'pendencias'])
+    for (const tab of ['inicio', 'distribuir', 'gastos', 'reservas', 'plano', 'calendario', 'caixinhas', 'movs', 'conciliar', 'mais', 'dividas', 'analises', 'ajustes', 'mes', 'pendencias'])
       tenta(`${tab}/${ent}/${mes}`, `UI.mes='${mes}';UI.ent='${ent}';UI.tab='${tab}';UI.modelo=false;UI.aberto={};render();`);
   tenta('modelo', `UI.tab='plano';UI.modelo=true;render();UI.modelo=false`);
   tenta('ajustes abertos', `UI.tab='ajustes';UI.aberto={contas:true,dividas:true};render()`);
@@ -832,6 +832,18 @@ const ctxM = (mes, hoje) => run(`stCtx(${JSON.stringify(mes)}, ${JSON.stringify(
   igual('Semanada = quanto pode gastar (não "falta guardar", sem "reservado")', /pode gastar esta semana|acima esta semana/.test(cartao('semanada')) && !/falta guardar|reservado/.test(cartao('semanada')), true);
   igual('Despesas fixas = quanto falta pagar das contas', /falta pagar|contas do mês pagas/.test(cartao('fixas')) && /Contas do mês/.test(cartao('fixas')) && !/falta guardar/.test(cartao('fixas')), true);
   igual('Caixinhas: semanada mostra a semana atual com o orçamento', txt.includes(`gasto ${run(`brlc(${w1.gasto})`)} de R$ 350`) && txt.includes('esta semana'), true);
+  const Gab = run(`ORC.gastos(orcAtual().orc, 'PF', stCtx('2027-04'))`);
+  txt = ver(`UI.tab='gastos';render()`);
+  if (process.env.TXT) console.log('GASTOS>>', txt.slice(0, 1500));
+  igual('Gastos: gasto em abril × planejado + categorias com limite', txt.includes('Gasto em abril') && txt.includes(run(`brl(${Gab.gasto})`)) && txt.includes('planejado')
+    && Gab.grupos.some(g => g.categorias.some(c => c.limite > 0 && txt.includes(c.nome))), true);
+  igual('Gastos: semanas da semanada dentro do grupo', txt.includes('Semanas') && /S1 .*S2 .*S3 .*S4/.test(txt), true);
+  const Rab = run(`ORC.reservas(orcAtual().orc, painel(), stCtx('2027-04'))`);
+  txt = ver(`UI.tab='reservas';render()`);
+  if (process.env.TXT) console.log('RESERVAS>>', txt.slice(0, 1500));
+  igual('Reservas: falta guardar em abril + os seis números', txt.includes('Falta guardar em abril') && txt.includes(run(`brl(${Rab.falta})`))
+    && ['Meta do mês', 'Guardado', 'Falta guardar', 'Usado no mês', 'Meses anteriores', 'Saldo hoje'].every(k => txt.includes(k)), true);
+  igual('Reservas: Sazonais com o ano por categoria', txt.includes('Por categoria no ano') && txt.includes('No ano'), true);
   txt = ver(`UI.tab='inicio';UI.ent='PJ';render()`);
   igual('Hoje PJ: pró-labore para a conta pessoal com o que falta', /Pró-labore para o pessoal[^]*falta R\$ 3\.555/.test(txt) && /Sem dinheiro na PJ R\$ 3\.555,00/.test(txt), true);
   txt = ver(`UI.tab='plano';UI.ent='PF';UI.mes='2028-01';render()`);

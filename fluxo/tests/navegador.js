@@ -61,14 +61,14 @@ const titulo = t => console.log('\n■ ' + t);
     check('PF/PJ à esquerda, sem encostar no mês, com nome, botão ≥ 40px, tudo cabe na tela', pfpj.esq && pfpj.alt >= 40 && pfpj.dentro && pfpj.nome, JSON.stringify(pfpj));
     await b.foto(path.join(SAIDA, 'celular-hoje.png'));
     await b.foto(path.join(SAIDA, 'celular-hoje-inteira.png'), true);
-    for (const [id, nome] of [['distribuir', 'Distribuir'], ['caixinhas', 'Caixinhas'], ['movs', 'Movimentos'], ['mais', 'Mais'], ['inicio', 'Hoje']]) {
+    for (const [id, nome] of [['distribuir', 'Distribuir'], ['gastos', 'Gastos'], ['reservas', 'Reservas'], ['mais', 'Mais'], ['inicio', 'Hoje']]) {
       const r = await tocar(`#tabs button[data-tab="${id}"]`, true);
       check(`toque em "${nome}"`, r.ok, r.motivo);
       await telaOk(nome, true, id);
       await b.foto(path.join(SAIDA, `celular-${id}.png`), true);
     }
     // caixinha anual (Sazonais): mês + ano
-    await tocar('#tabs button[data-tab="caixinhas"]', true);
+    await b.js(`go('caixinhas')`);
     check('Sazonais mostra o bloco "No ano"', await b.js(`[...document.querySelectorAll('.cx-anual')].some(e => e.innerText.includes('Sazonais') && e.innerText.includes('No ano') && e.innerText.includes('Meta do mês'))`));
     await b.js(`(() => { const c = [...document.querySelectorAll('.cx-anual')].find(e => e.innerText.includes('Sazonais')); toggleAberto(c.id.slice(3)); })()`);
     await espera(80);
@@ -164,13 +164,13 @@ const titulo = t => console.log('\n■ ' + t);
       return ok1 && ok2 ? true : JSON.stringify({ ok1, ok2, g: g && g.label }); })()`));
     await b.js(`go('inicio')`);
     // sub-seções
-    await tocar('#tabs button[data-tab="movs"]', true);
+    await b.js(`go('movs')`);
     r = await tocar('.seg.sub button:nth-child(2)', true);
     check('Movimentos › "Conferir com o banco" por toque', r.ok, r.motivo);
     await telaOk('Conferir com o banco', true, 'conciliar');
-    check('barra inferior marca "Movimentos" na tela Conferir', await b.js(`document.querySelector('#tabs button[data-tab="movs"]').classList.contains('on')`));
+    check('barra inferior marca "Mais" na tela Conferir', await b.js(`document.querySelector('#tabs button[data-tab="mais"]').classList.contains('on')`));
     await b.foto(path.join(SAIDA, 'celular-conciliar.png'), true);
-    for (const [k, alvo] of [[1, 'orcamento'], [2, 'plano'], [3, 'calendario'], [4, 'conciliar'], [5, 'dividas'], [6, 'analises'], [7, 'plano']]) {
+    for (const [k, alvo] of [[1, 'orcamento'], [2, 'plano'], [3, 'calendario'], [4, 'movs'], [5, 'conciliar'], [6, 'caixinhas'], [7, 'dividas'], [8, 'analises'], [9, 'plano']]) {
       await tocar('#tabs button[data-tab="mais"]', true);
       r = await tocar(`#view .card.lista .aj:nth-child(${k})`, true);
       check(`Mais › item ${k} por toque`, r.ok, r.motivo);
@@ -233,7 +233,31 @@ const titulo = t => console.log('\n■ ' + t);
     check('Distribuir: destinos abrem por toque', r.ok && (await b.js(`document.querySelector('.card.dist details.dest').open`)), r.motivo);
     check('Distribuir: sem rolagem horizontal', await semOverflow());
     await b.foto(path.join(SAIDA, 'celular-distribuir.png'), true);
-    await b.js(`go('inicio')`);
+    // Gastos: gasto do mês × planejado; grupo abre por toque; categoria lista os lançamentos
+    await b.js(`UI.aberto={}`);
+    await tocar('#tabs button[data-tab="gastos"]', true);
+    check('Gastos: gasto do mês em destaque × planejado', await b.js(`/Gasto em/i.test(document.querySelector('#view .hero').innerText) && /planejado/.test(document.querySelector('#view .hero').innerText)`));
+    r = await tocar('#view details.hj > summary', true);
+    check('Gastos: grupo abre por toque', r.ok && (await b.js(`document.querySelector('#view details.hj').open`)), r.motivo);
+    r = await tocar('#view details.hj[open] .gs-c', true);
+    check('Gastos: tocar na categoria lista os lançamentos', r.ok && (await b.js(`document.getElementById('modal').classList.contains('on') && /Lançamentos/i.test(document.getElementById('modal-box').innerText)`)), r.motivo);
+    await tocar('#modal-box .btn.ghost', true);
+    check('Gastos: sem rolagem horizontal', await semOverflow());
+    await b.foto(path.join(SAIDA, 'celular-gastos.png'), true);
+    // Reservas: falta guardar; linha aberta mostra os seis números
+    await tocar('#tabs button[data-tab="reservas"]', true);
+    check('Reservas: falta guardar em destaque', await b.js(`/Falta guardar em/i.test(document.querySelector('#view .hero').innerText)`));
+    r = await tocar('#view details.hj > summary', true);
+    check('Reservas: linha abre com os seis números', r.ok && (await b.js(`(() => { const t = document.querySelector('#view details.hj[open]').innerText;
+      return ['Meta do mês', 'Guardado', 'Falta guardar', 'Usado no mês', 'Meses anteriores', 'Saldo hoje'].every(k => t.includes(k)); })()`)), r.motivo);
+    check('Reservas: sem rolagem horizontal', await semOverflow());
+    await b.foto(path.join(SAIDA, 'celular-reservas.png'), true);
+    // "Ver" de uma caixinha leva para a linha dela (semanada → Gastos; demais → Reservas)
+    await b.js(`(() => { const c = ST.contas.find(x => x.entidade === UI.ent && x.finalidade === 'sazonais'); UI.aberto = {}; abrirCaixinha(c.id); })()`); await espera(120);
+    check('abrir a caixinha Sazonais leva a Reservas com a linha aberta', await b.js(`UI.tab === 'reservas' && (() => { const c = ST.contas.find(x => x.entidade === UI.ent && x.finalidade === 'sazonais'); const e = document.getElementById('rs-' + c.id); return !!e && e.open; })()`));
+    await b.js(`(() => { const c = ST.contas.find(x => x.entidade === UI.ent && x.finalidade === 'semanada'); UI.aberto = {}; abrirCaixinha(c.id); })()`); await espera(120);
+    check('abrir a semanada leva a Gastos com as semanas', await b.js(`UI.tab === 'gastos' && !!document.querySelector('details.hj[open] .semanas')`));
+    await b.js(`UI.aberto={};go('inicio')`);
 
     titulo('Cenário: registrar um gasto e ver a semanada mudar na hora');
     await b.js(`UI.aberto={};go('inicio')`);
@@ -254,7 +278,7 @@ const titulo = t => console.log('\n■ ' + t);
 
     titulo('Tablet / celular deitado (800×600)');
     await b.tela(800, 600, true);
-    for (const id of ['inicio', 'distribuir', 'caixinhas', 'plano', 'conciliar']) { await b.js(`go('${id}')`); check(`${id}: sem rolagem horizontal`, await semOverflow()); }
+    for (const id of ['inicio', 'distribuir', 'gastos', 'reservas', 'plano', 'conciliar']) { await b.js(`go('${id}')`); check(`${id}: sem rolagem horizontal`, await semOverflow()); }
 
     // ── COMPUTADOR ────────────────────────────────────────
     titulo('Computador (1366×800): menu lateral esquerdo');
@@ -269,7 +293,7 @@ const titulo = t => console.log('\n■ ' + t);
     check('Distribuir no computador: destinos já abertos', await b.js(`[...document.querySelectorAll('details.dest')].every(d => d.open)`));
     await b.js(`go('inicio')`);
     const ids = await b.js(`[...document.querySelectorAll('#lateral .lat-nav button[data-tab]')].map(x => x.dataset.tab)`);
-    check('menu lateral tem todas as seções', ['inicio', 'distribuir', 'orcamento', 'plano', 'calendario', 'caixinhas', 'movs', 'conciliar', 'dividas', 'analises', 'ajustes'].every(i => ids.includes(i)), ids.join(','));
+    check('menu lateral tem todas as seções', ['inicio', 'distribuir', 'orcamento', 'plano', 'calendario', 'gastos', 'reservas', 'caixinhas', 'movs', 'conciliar', 'dividas', 'analises', 'ajustes'].every(i => ids.includes(i)), ids.join(','));
     for (const id of ids) {
       r = await tocar(`#lateral button[data-tab="${id}"]`, false);
       check(`clique em "${id}"`, r.ok, r.motivo);

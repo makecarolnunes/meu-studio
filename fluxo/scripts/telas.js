@@ -12,7 +12,8 @@
 // ════════════════════════════════════════════════════════════
 
 const TELAS = { inicio: telaInicio, plano: telaPlano, caixinhas: telaCaixinhas, movs: telaMovs, conciliar: telaConciliar,
-  mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario, orcamento: telaOrcamento, distribuir: telaDistribuir };
+  mais: telaMais, dividas: telaDividas, analises: telaAnalises, ajustes: telaAjustes, calendario: telaCalendario, orcamento: telaOrcamento, distribuir: telaDistribuir,
+  gastos: telaGastos, reservas: telaReservas };
 
 function render() {
   UI.tab = TAB_ALIAS[UI.tab] || UI.tab;
@@ -77,9 +78,12 @@ const telaGrande = () => typeof window !== 'undefined' && !!window.matchMedia &&
 function abertoPadrao(k) { return UI.aberto[k] != null ? !!UI.aberto[k] : telaGrande(); }
 function linhaHoje(o) {
   const k = o.k;
-  return `<details class="hj ${o.cls || ''}" ${abertoPadrao(k) ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
-    <summary><span class="hj-n"><b>${o.titulo}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span><span class="hj-v ${o.cor || ''}">${o.valor}</span></summary>
-    <div class="hj-d">${o.corpo || ''}</div></details>`;
+  const topo = `<span class="hj-n"><b>${o.titulo}</b>${o.sub ? `<small>${o.sub}</small>` : ''}</span><span class="hj-v ${o.cor || ''}">${o.valor}</span>`;
+  // sem corpo: linha simples, não abre
+  if (o.corpo == null) return `<div class="hj hj-li ${o.cls || ''}" ${o.id ? `id="${o.id}"` : ''}>${topo}</div>`;
+  return `<details class="hj ${o.cls || ''}" ${o.id ? `id="${o.id}"` : ''} ${abertoPadrao(k) ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
+    <summary>${topo}</summary>
+    <div class="hj-d">${o.corpo}</div></details>`;
 }
 
 function telaInicio() {
@@ -596,6 +600,143 @@ function telaModelo() {
     ${bloco('PJ')}${ST.pfLiberado ? bloco('PF') : cartaoPFBloqueado()}`;
 }
 
+// ══ GASTOS ═══════════════════════════════════════════════
+// Nível 1: gasto no mês × planejado. Um grupo do orçamento por linha (valor =
+// gasto; caixinha anual mostra o ano); aberto, as categorias com gasto/limite
+// (âmbar a partir de 85%, vermelho quando passa). Tocar numa categoria lista
+// os lançamentos. Números: ORC.gastos (orcamento.js).
+const NIVEL_COR = { erro: 't-erro', alerta: 't-alerta', ok: '', neutro: '' };
+function dadosGastos() { return ORC.gastos(orcAtual().orc, UI.ent, stCtx(UI.mes)); }
+function telaGastos() {
+  let h = titulo('Gastos', 'Tudo o que saiu como gasto no mês, por grupo do orçamento e categoria.\nÂmbar a partir de 85% do limite; vermelho quando passa.\nCaixinha anual (Sazonais, Cursos): o ano inteiro.\nAporte, resgate e fatura do cartão não são gasto.');
+  if (pfTravada()) return h + cartaoPFBloqueado();
+  const G = dadosGastos(), mesC = nomeMes(UI.mes).split(' ')[0].toLowerCase();
+  if (!G.grupos.length) return h + `<div class="card">${vazio('Sem orçamento nem gastos em ' + nomeMes(UI.mes) + '.')}</div>`;
+  const P = painel();
+  // ordem: semanada · grupos com várias categorias · os de uma só · fora do orçamento
+  const peso = g => g.modo === 'fora' ? 3 : g.modo === 'semanada' ? 0 : g.categorias.length > 1 ? 1 : 2;
+  const ord = G.grupos.map((g, i) => [g, i]).sort((a, b) => peso(a[0]) - peso(b[0]) || a[1] - b[1]).map(x => x[0]);
+  const lista = gs => gs.length ? `<section class="card hj-lista">${gs.map(g => linhaGrupoGasto(g, G.grupos.indexOf(g), P)).join('')}</section>` : '';
+  return h + `<div class="cols">
+    <div><section class="card hero">
+      <div class="eyebrow">Gasto em ${mesC}${info('Soma dos gastos do mês, de qualquer conta (cartão também).\nPlanejado: o orçamento do mês de ' + (UI.ent === 'PF' ? 'todas as caixinhas.' : 'todos os custos da PJ (sem o pró-labore).'))}</div>
+      <div class="hero-v ${NIVEL_COR[G.nivel]}">${brl(G.gasto)}</div>
+      ${G.planejado > 0 ? barra(G.gasto, G.planejado, ['ok', 'neutro'].includes(G.nivel) ? 'andamento' : G.nivel) : ''}
+      <div class="hero-s">de ${brl(G.planejado)} planejado · <button class="lnk sm" onclick="UI.movFiltro='saidas';go('movs')">ver lançamentos ›</button></div>
+    </section>${lista(ord.slice(0, 1))}</div>
+    <div>${lista(ord.slice(1))}</div>
+  </div>`;
+}
+function linhaGrupoGasto(g, gi, P) {
+  const k = 'gs-' + (g.caixinha ? g.caixinha.id : g.id);
+  const sub = [g.modo === 'fora' ? 'sem limite no orçamento' : `de ${brlc(g.planejado)}`,
+    g.acima ? `<span class="t-erro">${g.acima} acima</span>` : '',
+    g.perto ? `<span class="t-alerta">${g.perto} perto do limite</span>` : '',
+    g.aPagar.length ? `${g.aPagar.length} a pagar · ${dm(g.aPagar[0]._data)}` : ''].filter(Boolean).join(' · ');
+  const tit = esc(g.nome) + (g.anual ? ' · no ano' : '');
+  const valor = brlc(g.gasto);
+  // grupo de uma categoria só, sem conta a pagar: linha simples
+  if (g.categorias.length <= 1 && !g.aPagar.length && g.modo !== 'semanada' && g.modo !== 'fora' && !g.caixinha)
+    return linhaHoje({ k, id: k, titulo: tit, sub, valor, cor: NIVEL_COR[g.nivel] });
+  const comGasto = g.categorias.filter(c => c.gasto > 0.01 || c.contas.length || !g.anual);
+  const semGasto = g.categorias.filter(c => !comGasto.includes(c));
+  const ks = 'gs0-' + g.id;
+  let corpo = comGasto.map(c => linhaCatGasto(c, gi, g.categorias.indexOf(c), g)).join('');
+  if (semGasto.length) corpo += UI.aberto[ks] ? semGasto.map(c => linhaCatGasto(c, gi, g.categorias.indexOf(c), g)).join('')
+    + `<button class="lnk sm" onclick="UI.aberto['${ks}']=false;render()">Mostrar menos</button>`
+    : `<button class="lnk sm gs-mais" onclick="UI.aberto['${ks}']=true;render()">+ ${semGasto.length} ${semGasto.length > 1 ? 'categorias' : 'categoria'} sem gasto</button>`;
+  if (g.modo === 'semanada' && g.caixinha && P.semanadas && P.semanadas.caixinha.id === g.caixinha.id) corpo += `<div class="sub-t">Semanas</div>${blocoSemanas(P, g.caixinha)}`;
+  if (g.caixinha) corpo += `<div class="acoes2 ${g.modo === 'semanada' ? 'um' : ''}"><button class="btn sec" onclick="formGasto('${UI.ent}','${g.caixinha.id}')">+ Gasto</button>
+    ${g.modo === 'semanada' ? '' : `<button class="btn sec" onclick="abrirCaixinha('${g.caixinha.id}')">Ver reserva</button>`}</div>`;
+  return linhaHoje({ k, id: k, titulo: tit, sub, valor, cor: NIVEL_COR[g.nivel], corpo });
+}
+function linhaCatGasto(c, gi, ci, g) {
+  const pct = c.limite > 0 ? Math.round(c.gasto / c.limite * 100) : 0;
+  const pill = c.nivel === 'erro' ? `<span class="pill erro">+${brlc(c.gasto - c.limite)}</span>` : c.nivel === 'alerta' ? `<span class="pill alerta">${pct}%</span>` : '';
+  const conta = c.contas.length ? (c.aPagar.length ? `<small class="${c.aPagar[0]._data < stHoje() ? 't-erro' : 'muted'}">${c.aPagar[0]._data < stHoje() ? 'venceu' : 'vence'} ${dm(c.aPagar[0]._data)}</small>` : '<small class="t-ok">✓ pago</small>') : '';
+  const bt = c.aPagar.length ? `<button class="btn mini" onclick="event.stopPropagation();formExecutar('${c.aPagar[0].id}')">Pagar</button>` : '';
+  return `<div class="gs-c" onclick="gastosCategoria(${gi}, ${ci})" role="button" tabindex="0">
+    <div class="gs-t"><span>${esc(c.nome)} ${pill} ${conta}</span><b>${brlc(c.gasto)}${c.limite > 0 ? ` <span class="muted">/ ${brlc(c.limite)}</span>` : ''}</b>${bt}</div>
+    ${c.limite > 0 && !c.contas.length ? barra(c.gasto, c.limite, ['ok', 'neutro'].includes(c.nivel) ? 'andamento' : c.nivel) : ''}
+  </div>`;
+}
+// Lançamentos de uma categoria (folha; fecha no botão ou Esc)
+function gastosCategoria(gi, ci) {
+  const g = dadosGastos().grupos[gi], c = g && g.categorias[ci];
+  if (!c) return;
+  const quando = g.anual ? `${nomeMesC(g.ciclo.inicio)} → ${nomeMesC(UI.mes)}` : nomeMes(UI.mes);
+  abrirModal(`<h2>${esc(c.nome)}</h2>
+    <div class="muted sm">${esc(g.nome)} · ${quando}</div>
+    <div class="grid3 sem-g">
+      <div><span>Gasto</span><b class="${NIVEL_COR[c.nivel]}">${brlc(c.gasto)}</b></div>
+      <div><span>${g.anual ? 'Orçamento do ano' : 'Limite do mês'}</span><b>${c.limite > 0 ? brlc(c.limite) : '—'}</b></div>
+      <div><span>${c.gasto > c.limite && c.limite > 0 ? 'Acima' : 'Resta'}</span><b>${c.limite > 0 ? brlc(Math.abs(c.limite - c.gasto)) : '—'}</b></div>
+    </div>
+    ${c.aPagar.map(i => `<div class="mini-l lnk-l" onclick="formExecutar('${i.id}')"><span><b>A pagar</b> · ${esc(FX.nomeItem(i))}</span><span class="muted">${dm(i._data)}</span><b>${brlc(i._falta)}</b></div>`).join('')}
+    <div class="sub-t">Lançamentos</div>
+    ${c.movs.length ? c.movs.map(m => `<div class="mini-l lnk-l" onclick="formMov('${esc(m.key)}')"><span>${dm(m.data)} · ${esc(m.descricao || m.categoria)}<small class="muted">${m.pagoPelaPJ ? ' · pago pela PJ' : m.contaId && (stConta(m.contaId) || {}).tipo === 'cartao' ? ' · cartão' : ''}</small></span><span></span><b>${brlc(m.valor)}</b></div>`).join('') : '<div class="muted sm">Nenhum gasto ainda.</div>'}
+    <button class="btn ghost" onclick="fecharModal()">Fechar</button>`);
+}
+
+// ══ RESERVAS ═════════════════════════════════════════════
+// Nível 1: falta guardar no mês. Uma linha por caixinha (menos a semanada);
+// aberta, os seis números: meta do mês · guardado · falta · usado no mês ·
+// de meses anteriores · saldo hoje. Números: ORC.reservas (mesmos destinos
+// do Distribuir).
+function telaReservas() {
+  let h = titulo('Reservas', 'O que falta guardar nas caixinhas no mês.\nContas (fixas, MEI…): guardar na caixinha ou pagar direto da conta, os dois contam.\nJuntar (sazonais, reposição…): guardado + gasto direto da conta nas categorias dela.\nA semanada fica em Gastos.');
+  if (pfTravada()) return h + cartaoPFBloqueado();
+  const R = ORC.reservas(orcAtual().orc, painel(), stCtx(UI.mes)), mesC = nomeMes(UI.mes).split(' ')[0].toLowerCase();
+  if (!R.linhas.length) return h + `<div class="card">${vazio('Nenhuma reserva no plano de ' + nomeMes(UI.mes) + '.')}</div>`;
+  const tudo = R.falta <= 0.01 && R.meta > 0.01;
+  const meio = Math.ceil(R.linhas.length / 2), esq = R.linhas.slice(0, meio), dir = R.linhas.slice(meio);
+  return h + `<div class="cols">
+    <div><section class="card hero">
+      <div class="eyebrow">Falta guardar em ${mesC}${info('Soma do que falta em cada reserva no mês.\nReservado hoje: o que está nas caixinhas agora.')}</div>
+      <div class="hero-v ${tudo ? 't-ok' : ''}">${tudo ? '✓ ' : ''}${brl(R.falta)}</div>
+      <div class="hero-s">${R.ate && !tudo ? `até ${dm(R.ate)} · ` : tudo ? 'tudo guardado · ' : ''}reservado hoje ${brl(R.reservado)}</div>
+      ${R.negativas.length ? `<div class="hero-s t-erro">${R.negativas.map(r => esc(r.caixinha.nome)).join(', ')} negativa${R.negativas.length > 1 ? 's' : ''}</div>` : ''}
+    </section><section class="card hj-lista"><div class="rs-cab"><span>Reserva</span><span>falta guardar</span></div>${esq.map(linhaReserva).join('')}</section></div>
+    <div>${dir.length ? `<section class="card hj-lista">${dir.map(linhaReserva).join('')}</section>` : ''}</div>
+  </div>`;
+}
+function linhaReserva(r) {
+  const cx = r.caixinha, k = 'rs-' + cx.id, a0 = r.aPagar[0];
+  let sub;
+  if (a0) sub = `${esc(FX.nomeItem(a0))} ${brlc(a0._falta)} em ${dm(a0._data)}${r.aPagar.length > 1 ? ` · +${r.aPagar.length - 1}` : ''}`;
+  else if (r.anual) sub = `saldo ${brlc(r.saldo)} · ano ${brlc(r.metaAno)}`;
+  else if (r.ok) sub = r.guardado > 0.01 ? `guardado ${brlc(r.guardado)}${r.usado > 0.01 ? ' · usado ' + brlc(r.usado) : ''}` : `pago ${brlc(r.destinado)}`;
+  else sub = `saldo ${brlc(r.saldo)}`;
+  if (r.proximo && r.falta > 0.01 && !a0) sub += ` · guardar ${dm(r.proximo._data)}`;
+  if (r.saldo < -0.01) sub += ' · <span class="t-erro">negativa</span>';
+  const valor = r.ok ? '✓' : r.falta > 0.01 ? brlc(r.falta) : '—';
+  const n = (rot, v, cls, i) => `<span>${rot}${i ? info(i) : ''}<b class="${cls || ''}">${brlc(v)}</b></span>`;
+  let corpo = `<div class="k6">
+      ${n('Meta do mês', r.meta)}${n('Guardado', r.guardado, '', 'Transferido para a caixinha neste mês.')}${n('Falta guardar', r.falta, r.falta > 0.01 ? 't-alerta' : '', r.modo === 'contas' ? 'Contas: guardar na caixinha ou pagar direto da conta, os dois valem.' : 'Guardado + gasto direto da conta nas categorias dela já contam.')}
+      ${n('Usado no mês', r.usado)}${n('Meses anteriores', r.anteriores)}${n('Saldo hoje', r.saldo, r.saldo < -0.01 ? 't-erro' : '', r.conferido ? '' : 'Ainda sem saldo conferido com o banco.')}
+    </div>
+    ${r.meta > 0.01 ? barra(r.destinado, r.meta, r.falta > 0.01 ? 'andamento' : 'ok') : ''}`;
+  if (r.aPagar.length) corpo += `<div class="sub-t">A pagar</div>${r.aPagar.map(i => `<div class="mini-l lnk-l" onclick="formItem('${i.id}')"><span>${esc(FX.nomeItem(i))}${i._realizado > 0.01 ? ` · <button class="lnk xs" onclick="event.stopPropagation();acSoIsso('${i.id}')">só isso este mês</button>` : ''}</span>
+      <span class="${i._data < stHoje() ? 't-erro' : 'muted'}">${i._data < stHoje() ? 'venceu' : 'vence'} ${dm(i._data)}</span><b>${brlc(i._falta)}</b></div>`).join('')}`;
+  if (r.anual) corpo += blocoAno(r.anual) + (r.categorias.length ? `<div class="sub-t">Por categoria no ano</div>${r.categorias.map(c => {
+      const nv = c.anual > 0 && c.usado > c.anual ? 'erro' : c.anual > 0 && c.usado >= c.anual * 0.85 ? 'alerta' : 'ok';
+      return `<div class="mini-l"><span>${esc(c.nome)}</span><span class="muted">${brlc(c.usado)}${c.anual > 0 ? ' / ' + brlc(c.anual) : ''}</span><b class="t-${nv}">${c.anual > 0 ? (c.usado > c.anual ? brlc(c.usado - c.anual) + ' acima' : 'resta ' + brlc(c.anual - c.usado)) : ''}</b></div>`; }).join('')}` : '');
+  if (r.usos.length) corpo += `<div class="sub-t">Usado neste mês</div>${r.usos.map(m => `<div class="mini-l lnk-l" onclick="formMov('${esc(m.key)}')"><span>${dm(m.data)} · ${esc(m.descricao || m.categoria)}<small class="muted"> · ${m.valorDaCaixinha > 0.01 ? 'da caixinha' : m.pagoPelaPJ ? 'pago pela PJ' : 'direto da conta'}</small></span><span></span><b>${brlc(m.valor)}</b></div>`).join('')}`;
+  const guardar = r.proximo && r.falta > 0.01 ? `formExecutar('${r.proximo.id}')` : `formTransferencia('${cx.entidade}', null, '${cx.id}')`;
+  corpo += `<div class="acoes2"><button class="btn ${r.falta > 0.01 && !a0 ? '' : 'sec'}" onclick="${a0 ? `formExecutar('${a0.id}')` : guardar}">${a0 ? 'Pagar ' + esc(FX.nomeItem(a0)) : r.falta > 0.01 ? 'Guardar ' + brlc(r.proximo ? Math.min(r.falta, r.proximo._falta || r.falta) : r.falta) : 'Guardar'}</button>
+      <button class="btn sec" onclick="formGasto('${cx.entidade}','${cx.id}')">+ Gasto</button></div>
+    <div class="cx-links">${a0 && r.falta > 0.01 ? `<button class="lnk sm" onclick="${guardar}">Guardar na caixinha</button>` : ''}
+      ${r.anual ? `<button class="lnk sm" onclick="reservaMesAMes('${cx.id}')">Mês a mês</button>` : ''}
+      <button class="lnk sm" onclick="formConciliar('${cx.id}')">Conferir saldo</button>
+      <button class="lnk sm" onclick="formTransferencia('${cx.entidade}', '${cx.id}')">Tirar dinheiro</button></div>`;
+  return linhaHoje({ k, id: k, titulo: esc(cx.nome), sub, valor, cor: r.ok ? 't-ok' : r.falta > 0.01 ? '' : 'muted', corpo });
+}
+function reservaMesAMes(id) {
+  const cx = stConta(id);
+  if (!cx) return;
+  abrirModal(`<h2>${esc(cx.nome)} · no ano</h2>${detalheAno(FX.anoCaixinha(cx, stCtx(UI.mes)))}<button class="btn ghost" onclick="fecharModal()">Fechar</button>`);
+}
+
 // ══ CAIXINHAS ════════════════════════════════════════════
 const FINALIDADE_LABEL = { semanada: 'pagar as despesas variáveis da semana (o que sobrar, você guarda)', fixas: 'contas fixas do mês', faxineira: 'faxina',
   sazonais: 'gastos do ano, guardados todo mês', dividas: 'parcelas de dívidas', cartao: 'assinaturas e fatura do cartão',
@@ -1010,7 +1151,9 @@ function telaMais() {
     ${itemMenu('Orçamento', 'O que você planeja por mês: contas, semanadas, reservas', "go('orcamento')", 'ajuste')}
     ${itemMenu('Plano do mês', 'Cada item do mês: previsto, feito e o que falta', "go('plano')", 'plano')}
     ${itemMenu('Calendário', 'Saldo dia a dia até o mês que vem · simular uma compra', "go('calendario')", 'cal')}
+    ${itemMenu('Movimentos', 'Todos os lançamentos do mês', "go('movs')", 'setas')}
     ${itemMenu('Conferir com o banco', 'Importar extrato e conferir saldos', "go('conciliar')", 'banco')}
+    ${itemMenu('Caixinhas', 'Cada caixinha em detalhe (visão antiga)', "go('caixinhas')", 'caixa')}
     ${itemMenu('Dívidas', 'Saldos, parcelas e simulação de quitação', "go('dividas')", 'cartao')}
     ${itemMenu('Análises', 'Plano × realizado, semanadas, evolução', "go('analises')", 'grafico')}
     ${ORC.ativo(ST.cfg, FX.mesDe(stHoje())) ? '' : itemMenu('Modelo do planejamento', 'Base para criar os próximos meses', "UI.modelo=true;go('plano')", 'plano')}

@@ -15,11 +15,13 @@ function toggleAberto(id) {
   UI.aberto[id] = !(UI.aberto[id] != null ? UI.aberto[id] : padrao); render();
 }
 // Abre a tela Caixinhas já rolada até a caixinha (e com o detalhe aberto)
+// Semanada → Gastos (grupo aberto, com as semanas); demais → Reservas (linha aberta)
 function abrirCaixinha(id) {
   const c = stConta(id);
   if (c && c.entidade !== UI.ent) UI.ent = c.entidade;
-  UI.aberto[id] = true; go('caixinhas');
-  setTimeout(() => { const el = document.getElementById('cx-' + id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }, 30);
+  const sem = !!c && FX.modoCaixinha(c) === 'semana', k = (sem ? 'gs-' : 'rs-') + id;
+  UI.aberto[k] = true; go(sem ? 'gastos' : 'reservas');
+  setTimeout(() => { const el = document.getElementById(k); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }, 30);
 }
 
 function dataPadrao(dataItem) {

@@ -657,3 +657,28 @@ details.dest[open] > summary::after { transform: rotate(90deg); }
 .q-ev.dst.feito .q-t { color: var(--text-muted); }
 .rc-bt { width: 100%; margin-top: 10px; }
 .dist-links { display: flex; gap: 20px; justify-content: center; margin: 4px 0 16px; }
+
+/* ── Gastos + Reservas (etapa 3 · 2026-12) ─────────────────── */
+.hj-li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 18px 13px 0; }
+details.hj + .hj-li, .hj-li + details.hj, .hj-li + .hj-li { border-top: 1px solid var(--border); }
+.acoes2.um { grid-template-columns: 1fr; }
+/* Gastos · categoria com gasto / limite */
+.gs-c { padding: 9px 0 7px; border-top: 1px solid var(--border); cursor: pointer; }
+.hj-d > .gs-c:first-child { border-top: 0; }
+.gs-t { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
+.gs-t > span { flex: 1; min-width: 0; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.gs-t > span small { font-weight: 500; font-size: .74rem; }
+.gs-t > b { font-weight: 650; white-space: nowrap; }
+.gs-t > b .muted { font-weight: 500; }
+.gs-c .bar { height: 5px; margin: 6px 0 0; }
+.gs-mais { display: block; padding: 8px 0 4px; }
+/* Reservas · os seis números */
+.rs-cab { display: flex; justify-content: space-between; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); padding: 12px 0 2px; }
+.k6 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin: 2px 0 10px; }
+.k6 > span { display: flex; flex-wrap: wrap; align-items: center; font-size: .72rem; color: var(--text-muted); font-weight: 600; }
+.k6 b { flex-basis: 100%; font-size: .95rem; color: var(--text); font-weight: 700; margin-top: 1px; white-space: nowrap; }
+.hj-d .cx-links { row-gap: 0; column-gap: 16px; }
+.k6 b.t-alerta { color: var(--t-alerta); }
+.k6 b.t-erro { color: var(--danger); }
+.hj-d .cx-ano { margin-top: 10px; }
+@media (max-width: 380px) { .k6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
