@@ -1000,11 +1000,11 @@
 
     /* ── SETTINGS ────────────────────────────────────────── */
     .settings-tabs {
-      display: flex; gap: 6px; padding: 0 18px 8px;
+      display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 8px;
       border-bottom: 1px solid var(--border);
     }
     .settings-tab {
-      flex: 1; padding: 9px; background: var(--card);
+      flex: 1 0 auto; padding: 9px; background: var(--card);
       border: 1.5px solid var(--border); border-radius: 9px;
       font-size: 0.78rem; font-weight: 700; cursor: pointer;
       color: var(--muted); font-family: inherit; transition: all 0.15s;

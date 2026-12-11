@@ -20,7 +20,7 @@
   <title>Orçamentos · Meu Studio</title>
   <link rel="stylesheet" href="../shared/css/tokens.css">
   <link rel="stylesheet" href="../shared/css/base.css">
-  <link rel="stylesheet" href="./styles/orcamentos.css?v=20261118b">
+  <link rel="stylesheet" href="./styles/orcamentos.css?v=20261211-modelo">
   <link rel="stylesheet" href="../shared/css/calm.css?v=20261019">
 </head>
 <body>
@@ -706,6 +706,7 @@
       <button class="settings-tab on" data-tab="conex"     onclick="setSettingsTab('conex')">Conexões</button>
       <button class="settings-tab"    data-tab="servicos"  onclick="setSettingsTab('servicos')">Serviços</button>
       <button class="settings-tab"    data-tab="equipe"    onclick="setSettingsTab('equipe')">Equipe</button>
+      <button class="settings-tab"    data-tab="whatsapp"  onclick="setSettingsTab('whatsapp')">WhatsApp</button>
     </div>
 
     <!-- Tab: Conexões -->
@@ -743,6 +744,19 @@
       <button class="btn-primary" onclick="saveProfissionais()">Salvar equipe</button>
     </div>
 
+    <form id="settings-tab-whatsapp" style="margin-top:14px; display:none;" onsubmit="salvarModeloOrcamento(event)">
+      <div class="settings-note" id="cfg-modelo-orcamento-ajuda">
+        O modelo vale para todos os orçamentos. Use <code>{cliente}</code> para o nome,
+        <code>{atendimentos}</code> para as datas, serviços, locais e horários,
+        e <code>{valores}</code> para o total, sinal e restante.
+      </div>
+      <div class="settings-field">
+        <label for="cfg-modelo-orcamento">Mensagem padrão de orçamento</label>
+        <textarea class="form-input msg-orca" id="cfg-modelo-orcamento" rows="10" required aria-describedby="cfg-modelo-orcamento-ajuda"></textarea>
+      </div>
+      <button class="btn-primary" type="submit" id="cfg-salvar-modelo-orcamento">Salvar modelo</button>
+    </form>
+
     <button class="btn-outline" onclick="closeAll()">Fechar</button>
   </div>
 </div>
@@ -773,7 +787,7 @@
 <script src="../shared/js/icons.js"></script>
 
 <!-- ── Módulo Orçamentos ── -->
-<script src="./scripts/orcamentos.js?v=20261210-auth"></script>
+<script src="./scripts/orcamentos.js?v=20261211-modelo"></script>
 <script src="./scripts/colar-whatsapp.js?v=20261118b"></script>
 
 <!-- ── Sidebar (último, depende do DOM pronto) ── -->

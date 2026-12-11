@@ -2,6 +2,17 @@
 //  CONFIGURAÇÃO
 // ══════════════════════════════════════════════════════════
 const DEFAULT_CAL_ID = 'c82d7e89c34b742daed656c5aa3113d25cb3feda4e8f159936750f2e17473b38@group.calendar.google.com';
+const MODELO_ORCAMENTO_CHAVE = 'orca_modelo_whatsapp';
+const MODELO_ORCAMENTO_PADRAO = `Oi, {cliente}! Tudo bem? 💕
+
+Preparei seu orçamento com os detalhes de cada atendimento:
+
+{atendimentos}
+
+{valores}
+
+Se estiver tudo certinho, me avisa pra gente confirmar! 💕`;
+
 const END_STUDIO     = 'Rua Barão de Itapagipe, 445, apt 702 bloco A, Tijuca';
 
 const CAL_ID = () => localStorage.getItem('orca_cal_id') || DEFAULT_CAL_ID;
@@ -82,6 +93,8 @@ let entries     = (function() {
   const deletedIds = safeJSON(localStorage.getItem('orca_deleted_ids'), []);
   return raw.filter(e => !deletedIds.includes(String(e.ID)));
 })();
+let modeloOrcamento = localStorage.getItem(MODELO_ORCAMENTO_CHAVE) || MODELO_ORCAMENTO_PADRAO;
+let modeloOrcamentoRevisao = 0;
 let services    = safeJSON(localStorage.getItem('orca_services'), DEFAULT_SERVICES);
 // Profissionais da minha equipe (fonte: Supabase, cache local)
 let profissionais = safeJSON(localStorage.getItem('orca_profissionais'), []);
@@ -397,6 +410,7 @@ async function syncAll() {
       DB.orcamentos.list(),
       DB.valoresServicos.load().catch(() => null),
       DB.profissionais.list().catch(() => null),
+      carregarModeloOrcamento(),
     ]);
     entries = all.filter(e => !deletedIds.includes(String(e.ID)));
     if (profs) { profissionais = profs; cacheProfissionais(); }
@@ -3055,7 +3069,7 @@ function copiarMensagem() {
 }
 
 // ══════════════════════════════════════════════════════════
-//  SETTINGS — Conexões + Serviços
+//  SETTINGS
 // ══════════════════════════════════════════════════════════
 function openSettings() {
   document.getElementById('cfg-cal-id').value  = localStorage.getItem('orca_cal_id')  || DEFAULT_CAL_ID;
@@ -3064,6 +3078,7 @@ function openSettings() {
   if (note) {
     note.textContent = { ok:'🟢 Supabase conectado', syncing:'🟡 Sincronizando...', offline:'🔴 Sem conexão' }[_syncState] || '⚪ Status desconhecido';
   }
+  document.getElementById('cfg-modelo-orcamento').value = modeloOrcamento;
   setSettingsTab('conex');
   renderServices();
   openPanel('panel-settings');
@@ -3076,6 +3091,7 @@ function setSettingsTab(tab) {
   document.getElementById('settings-tab-servicos').style.display  = tab === 'servicos'  ? 'block' : 'none';
   const eq = document.getElementById('settings-tab-equipe');
   if (eq) eq.style.display = tab === 'equipe' ? 'block' : 'none';
+  document.getElementById('settings-tab-whatsapp').style.display = tab === 'whatsapp' ? 'block' : 'none';
   if (tab === 'servicos')  renderServices();
   if (tab === 'equipe')    renderProfissionais();
 }
@@ -3085,6 +3101,55 @@ function saveSettings() {
   if (calId) localStorage.setItem('orca_cal_id', calId); else localStorage.removeItem('orca_cal_id');
   toast('Configurações salvas');
   syncAll();
+}
+
+async function carregarModeloOrcamento() {
+  const revisao = modeloOrcamentoRevisao;
+  try {
+    const salvo = await DB.config.get(MODELO_ORCAMENTO_CHAVE);
+    if (revisao !== modeloOrcamentoRevisao) return;
+    const campo = document.getElementById('cfg-modelo-orcamento');
+    const anterior = modeloOrcamento;
+    modeloOrcamento = salvo?.includes('{atendimentos}') ? salvo : MODELO_ORCAMENTO_PADRAO;
+    if (campo && campo.value === anterior) campo.value = modeloOrcamento;
+    renderActOrcaMsg();
+    localStorage.setItem(MODELO_ORCAMENTO_CHAVE, modeloOrcamento);
+  } catch (e) {
+    console.warn('[modelo WhatsApp] erro ao carregar:', e.message);
+  }
+}
+
+async function salvarModeloOrcamento(event) {
+  event.preventDefault();
+  const campo = document.getElementById('cfg-modelo-orcamento');
+  const botao = document.getElementById('cfg-salvar-modelo-orcamento');
+  const texto = campo.value.trim();
+  if (botao.disabled) return;
+  if (!texto.includes('{atendimentos}')) {
+    toast('Inclua {atendimentos} para mostrar as datas, os serviços e os locais.');
+    campo.focus();
+    return;
+  }
+  botao.disabled = true;
+  try {
+    await DB.config.set(MODELO_ORCAMENTO_CHAVE, texto);
+  } catch (e) {
+    console.warn('[modelo WhatsApp] erro ao salvar:', e.message);
+    toast('Não foi possível salvar o modelo. Tente novamente.');
+    return;
+  } finally {
+    botao.disabled = false;
+  }
+  modeloOrcamentoRevisao += 1;
+  if (campo.value === modeloOrcamento || campo.value.trim() === texto) campo.value = texto;
+  modeloOrcamento = texto;
+  try {
+    localStorage.setItem(MODELO_ORCAMENTO_CHAVE, texto);
+  } catch (e) {
+    console.warn('[modelo WhatsApp] erro ao atualizar o cache:', e.message);
+  }
+  renderActOrcaMsg();
+  toast('Modelo salvo para todos os orçamentos');
 }
 
 function renderServices() {
@@ -3460,12 +3525,9 @@ function buildOrcamentoMessage(e) {
   const equipe = isActEquipe();
   const sinal  = equipe ? 0 : Math.round(total * 0.30 * 100) / 100;
   const saldo  = Math.max(0, total - sinal);
+  const localPadrao = actLocal || e.LocalTipo || 'studio';
 
   const L = [];
-  L.push('Oi, ' + (e.Cliente || '') + '! Tudo bem? 💕');
-  L.push('');
-  L.push('Segue o resumo do orçamento:');
-
   const porData = {}, ordem = [];
   rows.forEach(s => {
     const key = s.data || '__semdata__';
@@ -3475,31 +3537,34 @@ function buildOrcamentoMessage(e) {
   ordem.sort();
 
   ordem.forEach(key => {
-    L.push('');
+    if (L.length) L.push('');
     L.push('📅 ' + (key === '__semdata__' ? 'Data a combinar' : fmtDateWeekFull(key)));
     porData[key].forEach(s => {
       const qtd  = slotQtd(s);
       const unit = parseFloat(s.valorUnit) || 0;
       const nome = servicoCurto(s.servico) || s.servico || 'Serviço';
+      const local = (localDoServico(s.servico) || localPadrao) === 'domicilio'
+        ? 'em domicílio' : 'no studio';
       const hora = s.horario ? ' · ' + fmtHorario(s.horario) : '';
-      L.push('• ' + (qtd > 1 ? qtd + '× ' : '') + nome + ' — ' + fmtVal(unit * qtd) + hora);
+      L.push('• ' + (qtd > 1 ? qtd + '× ' : '') + nome + ' ' + local + ' — ' + fmtVal(unit * qtd) + hora);
     });
   });
 
-  // Onde acontece só entra quando é em domicílio ou o studio tem endereço
-  const localTipo = actLocal || e.LocalTipo || 'studio';
-  L.push('');
-  L.push(localTipo === 'domicilio' ? 'Atendimento em domicílio.' : 'Atendimento no studio.');
-
-  L.push('');
-  L.push('Valor total: ' + fmtVal(total));
-  if (sinal > 0) {
-    L.push('Sinal: ' + fmtVal(sinal));
-    L.push('Restante: ' + fmtVal(saldo));
+  if (!rows.length) {
+    L.push(localPadrao === 'domicilio' ? 'Atendimento em domicílio.' : 'Atendimento no studio.');
   }
-  L.push('');
-  L.push('Se estiver tudo certinho, me avisa para seguirmos com a confirmação da data! 💕');
-  return L.join('\n');
+
+  const valores = ['Valor total: ' + fmtVal(total)];
+  if (sinal > 0) {
+    valores.push('Sinal: ' + fmtVal(sinal));
+    valores.push('Restante: ' + fmtVal(saldo));
+  }
+  const campos = {
+    cliente: e.Cliente || '',
+    atendimentos: L.join('\n'),
+    valores: valores.join('\n'),
+  };
+  return modeloOrcamento.replace(/\{(cliente|atendimentos|valores)\}/g, (_, campo) => campos[campo]);
 }
 
 // Repinta a mensagem — respeita uma edição manual até o ↺
