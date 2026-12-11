@@ -156,14 +156,14 @@ Catálogo de serviços (use o nome exatamente como está aqui):
 ${catalogo}
 
 Como preencher:
-- Um pedido por cliente e evento. Se várias conversas vierem coladas juntas, separe. Se não houver nenhum pedido de serviço, devolva pedidos vazio.
+- Um pedido por cliente e evento. Junte mensagens da mesma conversa: a cliente pode dizer o serviço numa mensagem, a data em outra e mandar o endereço depois. Uma mensagem com endereço ou horário complementa o pedido, inclusive quando vier sem cabeçalho. Só separe quando houver clientes ou eventos claramente distintos. Se não houver pedido de serviço, devolva pedidos vazio.
 - A Carol é a maquiadora: as mensagens dela não são de cliente, mas podem trazer dados do pedido (valor combinado, data confirmada).
 - cliente: nome de quem pede (do cabeçalho "[10:32, 03/11/2026] Nome:" ou do texto). Sem nome, use "".
 - telefone: só se aparecer na conversa, no formato "21 99999-9999". Senão, "".
 - servicos: uma linha por serviço e data. "make" é maquiagem; penteado, escova e cabelo são cabelo. Maquiagem e cabelo para a mesma pessoa é o serviço combinado. qtd é o número de pessoas que fazem aquele serviço ("eu, minha mãe e minha irmã" = 3). Escolha a variante do catálogo pelo local: casa, hotel, salão de festa ou endereço da cliente é domicílio; ir até a Carol é Studio. Sem pista de local, use a variante Studio e anote em duvidas. Serviço fora do catálogo: servico "" e descreva em observacoes.
 - data: AAAA-MM-DD. Resolva datas relativas a partir de hoje. Sem ano: se o dia/mês caiu nos últimos 60 dias, é deste ano (atendimento já feito ou pedido atrasado); senão, a próxima ocorrência. Se você deduziu um ano diferente do atual (não estava escrito), anote em duvidas "confirmar o ano". Sem data, "".
 - horario: HH:MM (24h), só se a cliente disser o horário de início. "Preciso estar pronta às 17h" vai em observacoes, com horario "".
-- local: studio, domicilio ou "" se não der para saber. endereco: só o que a cliente informou.
+- local: studio, domicilio ou "" se não der para saber. endereco: copie o endereço do atendimento como a cliente informou, incluindo número, complemento, bairro e CEP quando presentes, mesmo que venham em mensagens separadas. Endereço da cliente para o atendimento indica domicílio.
 - cacheada: true se falar de cabelo cacheado, crespo ou cachos.
 - origem: Noiva quando a cliente for a noiva; Curso de Automaquiagem para curso ou aula; Assistência se for chamada para assistir outra maquiadora; senão Produção Social.
 - observacoes: o que ajuda a orçar e não coube nos campos (tipo de evento, pronta às, referências, pedido de desconto). Curto.
@@ -249,19 +249,19 @@ function pedidoObs(p) {
   ].filter(Boolean).join('\n\n');
 }
 
-function colarNovoId() {
+function colarNovoId(reservados = []) {
   let id = Date.now();
-  while (entries.some(e => String(e.ID) === String(id))) id++;
+  while (reservados.includes(String(id)) || entries.some(e => String(e.ID) === String(id))) id++;
   return String(id);
 }
 
-function pedidoParaEntry(p, status) {
+function pedidoParaEntry(p, status, reservados) {
   const rows  = pedidoRows(p);
   const total = rows.reduce((s, x) => s + (parseFloat(x.valorUnit) || 0) * slotQtd(x), 0);
   const datas = rows.map(r => r.data).filter(Boolean).sort();
   const local = pedidoLocal(p, rows);
   return {
-    ID:             colarNovoId(),
+    ID:             colarNovoId(reservados),
     DataPedido:     todayStr(),
     Cliente:        (p.cliente || '').trim() || 'Cliente do WhatsApp',
     Telefone:       (p.telefone || '').trim(),
@@ -280,7 +280,7 @@ function pedidoParaEntry(p, status) {
     DataEvento:     datas[0] || '',
     DataCriacao:    todayStr(),
     LocalTipo:      local,
-    EnderecoEvento: local === 'studio' ? END_STUDIO : (p.endereco || '').trim(),
+    EnderecoEvento: (p.endereco || '').trim() || (local === 'studio' ? END_STUDIO : ''),
   };
 }
 
@@ -338,8 +338,52 @@ async function colarLer(opts) {
   }
 }
 
+// A leitura básica funciona também quando o aparelho não tem acesso à IA.
+function lerPedidoBasico(texto) {
+  const semCabecalhos = texto.replace(/^\[[^\]\n]*\d{1,2}:\d{2}[^\]\n]*\]\s*[^:\n]+:\s*/gm, '');
+  const normalizado = semCabecalhos.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const maquiagem = /\b(maquiagem|make)\b/.test(normalizado);
+  const cabelo = /\b(cabelo|penteado|escova)\b/.test(normalizado);
+  const endereco = semCabecalhos.split(/\r?\n/).map(linha =>
+    linha.match(/\b(?:rua|avenida|av\.|travessa|alameda|estrada)\s+[^\n]*\d[^\n]*/i)?.[0].trim()
+  ).find(Boolean) || '';
+  const local = /\b(no studio|no estudio|seu studio|seu estudio)\b/.test(normalizado) ? 'studio'
+    : (endereco || /\b(em domicilio|na minha casa)\b/.test(normalizado) ? 'domicilio' : '');
+  const servico = services.find(s => {
+    const nome = s.nome.toLowerCase();
+    return (maquiagem || cabelo)
+      && nome.includes('maquiagem') === maquiagem
+      && nome.includes('cabelo') === cabelo
+      && localDoServico(s.nome) === (local || 'studio');
+  });
+  const meses = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho',
+    'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const porExtenso = new RegExp('\\b(\\d{1,2})\\s+de\\s+(' + meses.join('|') + ')(?:\\s+de\\s+(20\\d{2}))?\\b', 'g');
+  const datas = [...normalizado.matchAll(porExtenso)].map(m => [m[1], meses.indexOf(m[2]) + 1, m[3]]);
+  for (const m of normalizado.matchAll(/(?:^|[^\d/])(\d{1,2})\/(\d{1,2})(?:\/(20\d{2}))?(?![\d/])/g)) {
+    datas.push([m[1], m[2], m[3]]);
+  }
+  let data = '';
+  if (datas.length === 1) {
+    const [dia, mes, ano] = datas[0];
+    const hoje = new Date(todayStr() + 'T12:00:00Z');
+    const limite = new Date(hoje);
+    limite.setUTCDate(limite.getUTCDate() - 60);
+    const iso = y => y + '-' + pad2(Number(mes)) + '-' + pad2(Number(dia));
+    const desteAno = iso(hoje.getUTCFullYear());
+    const candidata = ano ? iso(ano) : (new Date(desteAno + 'T12:00:00Z') < limite ? iso(hoje.getUTCFullYear() + 1) : desteAno);
+    const validada = new Date(candidata + 'T12:00:00Z');
+    if (Number.isFinite(validada.getTime()) && validada.toISOString().slice(0, 10) === candidata) data = candidata;
+  }
+  return {
+    servicos: servico ? [{ servico: servico.nome, data, qtd: 1 }] : [],
+    local, endereco, mensagem_original: texto,
+    duvidas: 'Confira o serviço, a data e o local informados no WhatsApp.',
+  };
+}
+
 // Guarda a mensagem original para conferência, sem precisar da IA.
-async function colarGuardarTexto() {
+async function colarGuardarTexto({ preencher = false } = {}) {
   const campo = document.getElementById('colar-txt');
   const texto = campo.value.trim();
   if (colarLendo) return false;
@@ -355,22 +399,39 @@ async function colarGuardarTexto() {
     return false;
   }
 
-  // Reutiliza o ID se a conexão cair durante a gravação e a usuária tentar de novo.
-  if (!colarCapturaPendente || colarCapturaPendente.texto !== texto) {
-    colarCapturaPendente = { texto, entry: pedidoParaEntry({ mensagem_original: texto }, STATUS_REVISAR) };
-  }
-  const { entry } = colarCapturaPendente;
   const btn = document.getElementById('colar-guardar-btn');
   colarLendo = true;
   btn.disabled = true;
   try {
-    const resultado = await postEntry({ action: 'save', entry });
-    if (!resultado.ok) {
-      toast('Não consegui guardar agora. O texto continua aqui para tentar de novo.');
-      return false;
+    // Reutiliza os IDs se uma parte da gravação precisar ser repetida.
+    if (!colarCapturaPendente || colarCapturaPendente.texto !== texto) {
+      let pedidos = [];
+      if (preencher) {
+        btn.textContent = 'Lendo a conversa...';
+        try {
+          pedidos = await lerPedidosIA(texto, []);
+        } catch (_) {}
+      }
+      if (!pedidos.length) pedidos = [preencher ? lerPedidoBasico(texto) : { mensagem_original: texto }];
+      const reservados = [];
+      const novos = pedidos.map(p => {
+        const entry = pedidoParaEntry({
+          ...p, mensagem_original: pedidos.length === 1 ? texto : p.mensagem_original,
+        }, STATUS_REVISAR, reservados);
+        reservados.push(entry.ID);
+        return entry;
+      });
+      colarCapturaPendente = { texto, novos };
+    }
+    for (const entry of colarCapturaPendente.novos) {
+      const resultado = await postEntry({ action: 'save', entry });
+      if (!resultado.ok) {
+        toast('Não consegui guardar agora. O texto continua aqui para tentar de novo.');
+        return false;
+      }
+      if (!entries.some(e => String(e.ID) === entry.ID)) entries.unshift(entry);
     }
     colarCapturaPendente = null;
-    if (!entries.some(e => String(e.ID) === entry.ID)) entries.unshift(entry);
     cacheEntries();
     localStorage.setItem(COLAR_LS_ULT, JSON.stringify({ h, t: Date.now() }));
     if (campo.value.trim() === texto && !colarImgs.length) {
@@ -380,11 +441,12 @@ async function colarGuardarTexto() {
       closePanel('panel-colar');
     }
     setF('revisar');
-    toast('Mensagem guardada em A revisar');
+    toast(preencher ? 'Pedido guardado em A revisar' : 'Mensagem guardada em A revisar');
     return true;
   } finally {
     colarLendo = false;
     btn.disabled = false;
+    btn.textContent = 'Guardar texto em A revisar';
   }
 }
 
@@ -575,7 +637,7 @@ async function colarFromUrl() {
   document.getElementById('colar-txt').value = texto;
   if (!texto) return;
   if (acao === 'guardar') {
-    await colarGuardarTexto();
+    await colarGuardarTexto({ preencher: true });
     return;
   }
   await colarLer({ autoRevisar: acao === 'revisar' });
