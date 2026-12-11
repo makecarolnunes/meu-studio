@@ -794,3 +794,64 @@ details.hj + .hj-li, .hj-li + details.hj, .hj-li + .hj-li { border-top: 1px soli
 .plano-destino strong { display: block; }
 .trilha-gasto { margin-top: 10px; }
 .trilha-direto { background: #e7f4e9; color: #296049; border-radius: 7px; padding: 6px 8px; }
+
+.plano-destino > .plano-editar {
+  grid-column: 2;
+  display: grid;
+  gap: 1px;
+  justify-items: end;
+  padding: 4px 0 4px 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.plano-editar small { color: var(--info); text-decoration: underline; }
+.plano-editar:hover b, .plano-editar:focus-visible b { color: var(--info); }
+@media (min-width: 960px) {
+  body[data-tab="plano"] .view { max-width: 1370px; }
+  .plano-acao { max-width: none; gap: 16px; }
+  .plano-destino {
+    grid-template-columns: minmax(0, 1fr) minmax(92px, auto) minmax(125px, auto);
+    align-items: center;
+    column-gap: 14px;
+  }
+  .plano-destino > .plano-valor { grid-column: 2; grid-row: 1; justify-self: end; }
+  .plano-destino > .btn { grid-column: 3; grid-row: 1; justify-self: end; }
+}
+@media (min-width: 1120px) {
+  .plano-acao {
+    grid-template-columns: minmax(0, 1.8fr) minmax(285px, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+  .plano-acao > .q-cam { grid-column: 1; grid-row: 1 / 4; }
+  .plano-acao > .plano-saldo { grid-column: 2; grid-row: 1; }
+  .plano-acao > .plano-extra { grid-column: 2; grid-row: 2; }
+  .plano-acao > .q-itens { grid-column: 2; grid-row: 3; }
+}
+
+.reservas-total { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; background: #edf7f3; border-color: #badbd0; }
+.reservas-total .hero-v { color: #225d4d; }
+.reservas-total-saldo { display: grid; gap: 3px; color: #225d4d; background: #fff; padding: 10px 14px; border-radius: 9px; }
+.reservas-total-saldo span { font-size: .8rem; }
+.reservas-total-saldo b { font-size: 1.1rem; }
+.reservas-grade { display: grid; gap: 16px; align-items: start; }
+.reservas-grupo { --reserva-texto: #874524; --reserva-fundo: #fbede2; }
+.reservas-metas { --reserva-texto: #225d4d; --reserva-fundo: #edf7f3; }
+.reservas-grupo > header { border-radius: 9px; padding: 11px 13px; background: var(--reserva-fundo); color: var(--reserva-texto); margin-bottom: 9px; }
+.reservas-grupo > header h3 { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: 0; }
+.reservas-grupo > header small { display: block; margin-top: 4px; }
+.reserva-cartao { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); margin-bottom: 8px; padding-inline: 11px; }
+.reserva-cartao .hj-v { color: var(--reserva-texto); }
+.reserva-painel { padding: 10px; border-radius: 9px; margin-bottom: 9px; background: var(--surface-2); }
+.reserva-painel h4 { margin: 0 0 8px; font-size: .84rem; }
+.reserva-progresso { background: var(--reserva-fundo); }
+.reserva-progresso h4 { color: var(--reserva-texto); }
+.reserva-painel .k6 { margin: 0 0 4px; }
+.reserva-painel .k6 b { white-space: normal; overflow-wrap: anywhere; }
+.reserva-historico { border-top: 1px solid var(--border); margin-top: 8px; }
+@media (min-width: 1120px) {
+  .reservas-grade:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -110,8 +110,9 @@ const ORC = (function () {
             caixinhaId: g.modo === 'contas' && cx ? cx.id : null, categoria: l.categoria || '', dividaId: l.dividaId || null }, vig(l)), k + 1);
         // conta obrigatória paga pela caixinha (pausar a reserva não cancela a parcela)
         const p = l.pagar;
-        if (p && l.ativo !== false && vigente(p, mes) && num(p.valor) > EPS)
-          add('p:' + l.id, Object.assign({ tipo: 'pagamento', dia: Number(p.dia) || 15, descricao: l.nome, valor: r2(num(p.valor)),
+        const pagamento = ajusteDe(orc, mes, l.id)?.valorPagamento ?? p?.valor;
+        if (p && l.ativo !== false && vigente(p, mes) && num(pagamento) > EPS)
+          add('p:' + l.id, Object.assign({ tipo: 'pagamento', dia: Number(p.dia) || 15, descricao: l.nome, valor: r2(num(pagamento)),
             caixinhaId: cx ? cx.id : null, categoria: l.categoria || '' }, vig(p)), k + 50);
       });
     });

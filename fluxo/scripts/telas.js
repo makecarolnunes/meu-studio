@@ -669,7 +669,9 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
       ? categoriasSazonais(i, itens, ctx, e?.valor ?? valor) : [];
     adicionar(reserva?._data || i._data, { aSeparar, feito, html: `<div class="q-check plano-destino plano-${tipo} ${feito ? 'q-check-feito' : ''}">
       <div><span class="plano-tipo">${icone}${rotulo}</span><strong>${feito ? '✓ ' : ''}${esc(nome)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
-      <b class="plano-valor">${brl(valor)}</b>
+      ${i.tipo === 'pagamento' && pendente && !fechado
+        ? `<button class="plano-valor plano-editar" onclick="formValorConta('${i.id}')" aria-label="Editar valor · ${esc(nome)}"><b>${brl(valor)}</b><small>Editar valor</small></button>`
+        : `<b class="plano-valor">${brl(valor)}</b>`}
       ${pendente && cobertura != null && cobertura < aSeparar ? `<div class="plano-cobertura">${cobertura > FX.EPS ? brl(cobertura) + ' do saldo agora · ' + brl(FX.r2(aSeparar - cobertura)) + ' ficam pendentes' : 'Aguardando saldo'}</div>` : ''}
       ${pendente && !fechado ? `<button class="btn mini sec" onclick="formExecutar('${i.id}', ${sugestao ?? 'null'}, true)" aria-label="${acao} · ${esc(nome)}">${acao}</button>` : ''}
       ${i.tipo === 'prolabore' && ST.pfLiberado ? `<button class="lnk sm plano-ver-pf" onclick="setEnt('PF')">Ver destinos no pessoal</button>` : ''}
@@ -884,16 +886,20 @@ function telaReservas() {
   const R = ORC.reservas(orcAtual().orc, painel(), stCtx(UI.mes)), mesC = nomeMes(UI.mes).split(' ')[0].toLowerCase();
   if (!R.linhas.length) return h + `<div class="card">${vazio('Nenhuma reserva no plano de ' + nomeMes(UI.mes) + '.')}</div>`;
   const tudo = R.falta <= 0.01 && R.meta > 0.01;
-  const meio = Math.ceil(R.linhas.length / 2), esq = R.linhas.slice(0, meio), dir = R.linhas.slice(meio);
-  return h + `<div class="cols">
-    <div><section class="card hero">
-      <div class="eyebrow">Falta destinar em ${mesC}${info('Soma das contas e metas de caixinha ainda pendentes no mês.\nReservado hoje: o que está nas caixinhas agora.')}</div>
-      <div class="hero-v ${tudo ? 't-ok' : ''}">${tudo ? '✓ ' : ''}${brl(R.falta)}</div>
-      <div class="hero-s">${R.ate && !tudo ? `até ${dm(R.ate)} · ` : tudo ? 'metas atendidas · ' : ''}reservado hoje ${brl(R.reservado)}</div>
-      ${R.negativas.length ? `<div class="hero-s t-erro">${R.negativas.map(r => esc(r.caixinha.nome)).join(', ')} negativa${R.negativas.length > 1 ? 's' : ''}</div>` : ''}
-    </section><section class="card hj-lista"><div class="rs-cab"><span>Reserva</span><span>falta destinar</span></div>${esq.map(linhaReserva).join('')}</section></div>
-    <div>${dir.length ? `<section class="card hj-lista">${dir.map(linhaReserva).join('')}</section>` : ''}</div>
-  </div>`;
+  const grupos = [
+    { classe: 'contas', titulo: 'Reservas para contas', icone: ICO.plano, linhas: R.linhas.filter(r => r.modo === 'contas') },
+    { classe: 'metas', titulo: 'Caixinhas para metas', icone: ICO.cofre, linhas: R.linhas.filter(r => r.modo !== 'contas') },
+  ].filter(g => g.linhas.length);
+  return h + `<section class="card hero reservas-total">
+    <div><div class="eyebrow">Falta destinar em ${mesC}</div>
+      <div class="hero-v">${tudo ? '✓ ' : ''}${brl(R.falta)}</div></div>
+    <div class="reservas-total-saldo"><span>Saldo nas caixinhas</span><b>${brl(R.reservado)}</b>
+      ${R.negativas.length ? `<small class="t-erro">Saldo negativo em ${R.negativas.map(r => esc(r.caixinha.nome)).join(', ')}</small>` : ''}</div>
+  </section>
+  <div class="reservas-grade">${grupos.map(g => `<section class="reservas-grupo reservas-${g.classe}">
+    <header><h3>${g.icone}${g.titulo}</h3><small>${brl(g.linhas.reduce((total, r) => total + r.falta, 0))} ${g.classe === 'contas' ? 'a destinar' : 'a guardar'}</small></header>
+    ${g.linhas.map(linhaReserva).join('')}
+  </section>`).join('')}</div>`;
 }
 function linhaReserva(r) {
   const cx = r.caixinha, k = 'rs-' + cx.id, a0 = r.aPagar[0];
@@ -906,18 +912,21 @@ function linhaReserva(r) {
   if (r.saldo < -0.01) sub += ' · <span class="t-erro">negativa</span>';
   const valor = r.ok ? '✓' : r.falta > 0.01 ? brlc(r.falta) : '—';
   const n = (rot, v, cls, i) => `<span>${rot}${i ? info(i) : ''}<b class="${cls || ''}">${brlc(v)}</b></span>`;
-  let corpo = `<div class="k6">
+  let corpo = `<section class="reserva-painel reserva-progresso"><h4>Progresso do mês</h4><div class="k6">
       ${n('Meta do mês', r.meta)}${n('Guardado', r.guardado, '', 'Transferido para a caixinha neste mês.')}${n(r.modo === 'contas' ? 'Falta destinar' : 'Falta guardar', r.falta, r.falta > 0.01 ? 't-alerta' : '', r.modo === 'contas' ? 'Contas: guardar na caixinha ou pagar direto da conta, os dois valem.' : 'Guardado + gasto direto da conta nas categorias dela já contam.')}
-      ${n('Usado no mês', r.usado)}${n('Meses anteriores', r.anteriores)}${n('Saldo hoje', r.saldo, r.saldo < -0.01 ? 't-erro' : '', r.conferido ? '' : 'Ainda sem saldo conferido com o banco.')}
     </div>
-    ${r.meta > 0.01 ? barra(r.destinado, r.meta, r.falta > 0.01 ? 'andamento' : 'ok') : ''}`;
+    ${r.meta > 0.01 ? barra(r.destinado, r.meta, r.falta > 0.01 ? 'andamento' : 'ok') : ''}</section>
+    <section class="reserva-painel reserva-saldo"><h4>Saldo e uso</h4><div class="k6">
+      ${n('Saldo hoje', r.saldo, r.saldo < -0.01 ? 't-erro' : '', r.conferido ? '' : 'Ainda sem saldo conferido com o banco.')}${n('Usado no mês', r.usado)}${n('Meses anteriores', r.anteriores)}
+    </div></section>`;
   if (r.modo === 'guardar' && r.usadoDireto > FX.EPS) corpo += `<div class="kv sm trilha-direto"><span>Gasto direto já contado na meta</span><b>${brl(r.usadoDireto)}</b></div>`;
   if (r.aPagar.length) corpo += `<div class="sub-t">A pagar</div>${r.aPagar.map(i => `<div class="mini-l lnk-l" onclick="formItem('${i.id}')"><span>${esc(FX.nomeItem(i))}${i._realizado > 0.01 ? ` · <button class="lnk xs" onclick="event.stopPropagation();acSoIsso('${i.id}')">só isso este mês</button>` : ''}</span>
       <span class="${i._data < stHoje() ? 't-erro' : 'muted'}">${i._data < stHoje() ? 'venceu' : 'vence'} ${dm(i._data)}</span><b>${brlc(i._falta)}</b></div>`).join('')}`;
-  if (r.anual) corpo += blocoAno(r.anual) + (r.categorias.length ? `<div class="sub-t">Por categoria no ano</div>${r.categorias.map(c => {
+  let historico = '';
+  if (r.anual) historico += blocoAno(r.anual) + (r.categorias.length ? `<div class="sub-t">Por categoria no ano</div>${r.categorias.map(c => {
       const nv = c.anual > 0 && c.usado > c.anual ? 'erro' : c.anual > 0 && c.usado >= c.anual * 0.85 ? 'alerta' : 'ok';
       return `<div class="mini-l"><span>${esc(c.nome)}</span><span class="muted">${brlc(c.usado)}${c.anual > 0 ? ' / ' + brlc(c.anual) : ''}</span><b class="t-${nv}">${c.anual > 0 ? (c.usado > c.anual ? brlc(c.usado - c.anual) + ' acima' : 'resta ' + brlc(c.anual - c.usado)) : ''}</b></div>`; }).join('')}` : '');
-  if (r.usos.length) corpo += `<div class="sub-t">Usado neste mês</div>${r.usos.map(m => `<div class="mini-l lnk-l" onclick="formMov('${esc(m.key)}')"><span>${dm(m.data)} · ${esc(m.descricao || m.categoria)}<small class="muted"> · ${m.valorDaCaixinha > 0.01 ? 'da caixinha' : m.pagoPelaPJ ? 'pago pela PJ' : 'direto da conta'}</small></span><span></span><b>${brlc(m.valor)}</b></div>`).join('')}`;
+  if (r.usos.length) historico += `<div class="sub-t">Usado neste mês</div>${r.usos.map(m => `<div class="mini-l lnk-l" onclick="formMov('${esc(m.key)}')"><span>${dm(m.data)} · ${esc(m.descricao || m.categoria)}<small class="muted"> · ${m.valorDaCaixinha > 0.01 ? 'da caixinha' : m.pagoPelaPJ ? 'pago pela PJ' : 'direto da conta'}</small></span><span></span><b>${brlc(m.valor)}</b></div>`).join('')}`;
   const guardar = r.proximo && r.falta > 0.01 ? `formExecutar('${r.proximo.id}')` : `formTransferencia('${cx.entidade}', null, '${cx.id}')`;
   corpo += `<div class="acoes2"><button class="btn ${r.falta > 0.01 && !a0 ? '' : 'sec'}" onclick="${a0 ? `formExecutar('${a0.id}')` : guardar}">${a0 ? 'Pagar ' + esc(FX.nomeItem(a0)) : r.falta > 0.01 ? 'Guardar ' + brlc(r.proximo ? Math.min(r.falta, r.proximo._falta || r.falta) : r.falta) : 'Guardar'}</button>
       <button class="btn sec" onclick="formGasto('${cx.entidade}','${cx.id}')">+ Gasto</button></div>
@@ -925,7 +934,8 @@ function linhaReserva(r) {
       ${r.anual ? `<button class="lnk sm" onclick="reservaMesAMes('${cx.id}')">Mês a mês</button>` : ''}
       <button class="lnk sm" onclick="formConciliar('${cx.id}')">Conferir saldo</button>
       <button class="lnk sm" onclick="formTransferencia('${cx.entidade}', '${cx.id}')">Tirar dinheiro</button></div>`;
-  return linhaHoje({ k, id: k, titulo: esc(cx.nome), sub, valor, cor: r.ok ? 't-ok' : r.falta > 0.01 ? '' : 'muted', corpo });
+  if (historico) corpo += `<details class="q-detalhes reserva-historico"><summary>Histórico e categorias</summary>${historico}</details>`;
+  return linhaHoje({ k, id: k, cls: 'reserva-cartao', titulo: esc(cx.nome), sub, valor, cor: r.ok ? 't-ok' : r.falta > 0.01 ? '' : 'muted', corpo });
 }
 function reservaMesAMes(id) {
   const cx = stConta(id);

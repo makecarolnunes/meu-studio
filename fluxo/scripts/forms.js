@@ -151,6 +151,15 @@ function acDispensar(id) {
 }
 
 // ── ITEM DO PLANO (criar/editar) ─────────────────────────
+function formValorConta(id) {
+  const i = stItem(id);
+  if (!i) return;
+  abrirModal(`<h2>Editar valor · ${esc(FX.nomeItem(i))}</h2>
+    ${campo('Valor previsto', inValor('vc-valor', i.valor))}
+    <p class="sm muted">Só em ${nomeMes(i.mes)}. O pagamento pode ser registrado depois.</p>
+    ${rodape(`executar(() => AC.editarValorConta('${i.id}', $v('vc-valor')), 'Valor da conta atualizado')`, 'Salvar valor')}`);
+}
+
 function formItem(id) {
   const i = id ? stItem(id) : null;
   if (i && String(i.origemItemId || '').startsWith('orc:') && ORC.ativo(ST.cfg, i.mes)) return formItemOrc(i, i.origemItemId.slice(4));

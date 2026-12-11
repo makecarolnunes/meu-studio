@@ -454,6 +454,38 @@ const titulo = t => console.log('\n■ ' + t);
       return K.saldos.PJ === 2000 && K.saldos.PF === 2000 && K.inicio === 4000;
     })()`));
 
+    await b.js(`UI.ent = 'PF'; go('plano')`);
+    check('plano desktop coloca checklist e saldo lado a lado', await b.js(`(() => {
+      const lista = document.querySelector('.q-cam').getBoundingClientRect();
+      const saldo = document.querySelector('.plano-saldo').getBoundingClientRect();
+      return lista.right < saldo.left && Math.abs(lista.top - saldo.top) < 2;
+    })()`));
+    const itemEdicao = await b.js(`(() => {
+      const i = ST.itens.find(i => i.mes === UI.mes && i.entidade === 'PF' && i.tipo === 'pagamento' &&
+        /^orc:l:/.test(i.origemItemId) && document.querySelector('.plano-editar[onclick*="' + i.id + '"]'));
+      document.querySelectorAll('.plano-proximos').forEach(el => el.open = true);
+      window._antesEdicao = stMovs().length;
+      return { id: i.id, valor: i.valor + 27, origem: i.origemItemId };
+    })()`);
+    r = await tocar(`.plano-editar[onclick*="${itemEdicao.id}"]`, false);
+    check('desktop: clicar no valor abre edição da conta', r.ok && await visivel('#vc-valor'), r.motivo);
+    await b.js(`document.querySelector('#vc-valor').value = valIn(${itemEdicao.valor})`);
+    await tocar('#modal-box .btn:not(.ghost)', false);
+    await espera(130);
+    check('editar recalcula a conta neste mês sem criar pagamento e preserva os próximos meses', await b.js(`(async () => {
+      await AC.sincronizarMes(UI.mes);
+      const atual = stItem('${itemEdicao.id}');
+      const seguinte = ORC.gerarItensMes(ST.cfg.orcamento, FX.addMes(UI.mes, 1), ST.cfg, ST.contas)
+        .find(i => 'orc:' + i.chave === atual.origemItemId);
+      return atual.valor === ${itemEdicao.valor} && stMovs().length === window._antesEdicao &&
+        seguinte && seguinte.valor !== atual.valor;
+    })()`));
+    await b.js(`window.scrollTo(0, 0)`);
+    await b.foto(path.join(SAIDA, 'desktop-plano-editavel.png'));
+    await b.js(`go('reservas')`);
+    check('Reservas separa contas e caixinhas para metas no desktop', await b.js(`!!document.querySelector('.reservas-contas') && !!document.querySelector('.reservas-metas')`));
+    await b.foto(path.join(SAIDA, 'desktop-reservas-organizadas.png'));
+
     titulo('Erros de JavaScript');
     check('nenhum erro no console', b.erros.length === 0, b.erros.slice(0, 3).join(' | '));
   } catch (e) {

@@ -297,9 +297,17 @@ const AC = (function () {
     const doMes = orc.ajustes[mes] = orc.ajustes[mes] || {};
     if (!ajuste) delete doMes[id];
     else {
+      const anterior = doMes[id] || {};
       const a = { motivo: ajuste.motivo || '', origem: ajuste.origem || 'manual', em: stHoje() };
-      if (ajuste.pausado) a.pausado = true;
-      else { const v = FX.parseValor(ajuste.valor); if (!(v >= 0)) throw _erro('Informe o valor.'); a.valor = r2(v); }
+      if (ajuste.valorPagamento != null) {
+        const v = FX.parseValor(ajuste.valorPagamento);
+        if (!(v > 0)) throw _erro('Informe o valor da conta.');
+        Object.assign(a, anterior, { valorPagamento: r2(v), em: stHoje() });
+      } else {
+        if (anterior.valorPagamento != null) a.valorPagamento = anterior.valorPagamento;
+        if (ajuste.pausado) a.pausado = true;
+        else { const v = FX.parseValor(ajuste.valor); if (!(v >= 0)) throw _erro('Informe o valor.'); a.valor = r2(v); }
+      }
       doMes[id] = a;
     }
     if (!Object.keys(doMes).length) delete orc.ajustes[mes];
@@ -372,6 +380,24 @@ const AC = (function () {
     const sync = await sincronizarMes(mes);
     stLog('assistente-aprovar', 'cfg', 'orcamento', { mes, ajustes: (lista || []).map(s => ({ id: s.id, linhas: s.linhas })) });
     return { mes, sync };
+  }
+
+  async function editarValorConta(id, valor) {
+    const item = stItem(id);
+    if (!item || item.tipo !== 'pagamento') throw _erro('Conta não encontrada.');
+    if (item.entidade === 'PF' && !ST.pfLiberado) throw _erro('Abra o financeiro pessoal para editar.');
+    _planoAberto(item.mes);
+    const { movs, hoje, cfg } = stCtx(item.mes);
+    const atual = FX.itensDoMes(ST.itens, item.mes, movs, hoje, cfg).find(i => i.id === id);
+    if (!atual || !FX.PENDENTE(atual._status)) throw _erro('A conta já foi concluída ou saiu do plano.');
+    const previsto = _valor(valor);
+    if (previsto + FX.EPS < atual._realizado) throw _erro('O valor precisa cobrir o que já foi pago.');
+    const origem = /^orc:([lp]):(.+)$/.exec(item.origemItemId || '');
+    if (origem && ORC.ativo(cfg, item.mes)) {
+      const ajuste = origem[1] === 'p' ? { valorPagamento: previsto } : { valor: previsto };
+      return ajustarLinhaMes(item.mes, origem[2], ajuste);
+    }
+    return stSalvar('fin_plano_itens', { ...item, valor: previsto }, 'editar-valor-conta');
   }
 
   async function salvarItem(dados) {
@@ -1111,7 +1137,7 @@ const AC = (function () {
     fecharMes, reabrirMes, transferir, executarAporte, pagarFatura, registrarGasto, pagarItem, pagarProlabore,
     registrarEntradaPF, confirmarRecebimento, conciliar, prepararExtrato, aplicarExtrato,
     salvarConta, salvarDivida, salvarConfig, classificar, excluirTransferencia, criarContaFixa,
-    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho,
+    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, editarValorConta, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho,
     revisaoAgora, simularRevisao, garantirRevisao, novaRevisao, decidirRevisao, aplicarAjustes };
 })();
 
