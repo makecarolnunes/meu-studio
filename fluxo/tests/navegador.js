@@ -75,9 +75,9 @@ const titulo = t => console.log('\n■ ' + t);
     check('PF/PJ à esquerda, sem encostar no mês, com nome, botão ≥ 40px, tudo cabe na tela', pfpj.esq && pfpj.alt >= 40 && pfpj.dentro && pfpj.nome, JSON.stringify(pfpj));
     await b.foto(path.join(SAIDA, 'celular-hoje.png'));
     await b.foto(path.join(SAIDA, 'celular-hoje-inteira.png'), true);
-    check('barra inferior: Plano do mês · Distribuir · Gastos · Reservas', (await b.js(`[...document.querySelectorAll('#tabs button')].map(x => x.dataset.tab).join(',')`)) === 'plano,distribuir,gastos,reservas');
+    check('barra inferior: Plano do mês · Gastos · Reservas', (await b.js(`[...document.querySelectorAll('#tabs button')].map(x => x.dataset.tab).join(',')`)) === 'plano,gastos,reservas');
     check('⋯ no topo, dentro da tela', await b.js(`(() => { const e = document.getElementById('bt-mais'), r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.right <= innerWidth && r.top < 80 && r.height >= 32; })()`));
-    for (const [id, nome] of [['distribuir', 'Recebimentos'], ['gastos', 'Gastos'], ['reservas', 'Reservas'], ['plano', 'Plano do mês']]) {
+    for (const [id, nome] of [['gastos', 'Gastos'], ['reservas', 'Reservas'], ['plano', 'Plano do mês']]) {
       const r = await tocar(`#tabs button[data-tab="${id}"]`, true);
       check(`toque em "${nome}"`, r.ok, r.motivo);
       await telaOk(nome, true, id);
@@ -240,9 +240,9 @@ const titulo = t => console.log('\n■ ' + t);
     // Plano ⇄ Calendário (chave no topo) + simular compra
     await b.js(`go('plano')`);
     await b.js(`document.querySelector('.plano-extra').open = true`);
-    r = await tocar('.plano-extra > button', true);
+    r = await tocar('.plano-extra .dist-links button:first-child', true);
     check('Plano › Calendário por toque', r.ok && (await b.js('UI.tab')) === 'calendario', r.motivo);
-    check('barra inferior marca "Recebimentos" no Calendário', await b.js(`document.querySelector('#tabs button[data-tab="distribuir"]').classList.contains('on')`));
+    check('barra inferior marca "Plano do mês" no Calendário', await b.js(`document.querySelector('#tabs button[data-tab="plano"]').classList.contains('on')`));
     await b.js(`document.getElementById('cs-valor').value='120'`);
     r = await tocar('.cal-bts .btn', true);
     check('Calendário: simular compra por toque', r.ok && (await b.js('!!UI.cal.sim && UI.cal.sim.valor === 120')) && (await b.js("!!document.querySelector('.ev-sim')")), r.motivo);
@@ -286,7 +286,7 @@ const titulo = t => console.log('\n■ ' + t);
       await tocar('#modal-box .btn.ghost', true);
     }
     // Distribuir: folga do mês + cada recebimento numa barra só; destinos recolhidos
-    await tocar('#tabs button[data-tab="distribuir"]', true);
+    await b.js(`go('distribuir')`);
     check('Distribuir: folga do mês em destaque', await b.js(`/Folga do mês|Falta no mês/i.test(document.querySelector('#view .hero').innerText)`));
     check('Distribuir: cada recebimento com distribuído/pendente/folga', await b.js(`document.querySelectorAll('.card.dist .rc-bar').length > 0 && [...document.querySelectorAll('.card.dist .rc-3')].every(e => /Folga|Falta/.test(e.innerText))`));
     r = await tocar('.card.dist details.dest > summary', true);
@@ -321,7 +321,7 @@ const titulo = t => console.log('\n■ ' + t);
     await b.js(`UI.aberto={};go('previsao')`); await espera(80);
     check('Previsão: falta agendar (ou sobra) do mês em destaque', await b.js(`/Falta agendar em|Sobra prevista em|Recebido [+] agendado em/i.test(document.querySelector('#view .hero').innerText)`));
     check('Previsão: nada estimado na tela', await b.js(`!/estimad/i.test(document.getElementById('view').innerText)`));
-    check('barra inferior marca "Recebimentos" na Previsão', await b.js(`document.querySelector('#tabs button[data-tab="distribuir"]').classList.contains('on')`));
+    check('barra inferior marca "Plano do mês" na Previsão', await b.js(`document.querySelector('#tabs button[data-tab="plano"]').classList.contains('on')`));
     check('Previsão: quatro meses, cada um com a barra', await b.js(`document.querySelectorAll('#view details.pv-m').length === 4 && document.querySelectorAll('#view details.pv-m .pv-bar').length === 4`));
     r = await tocar('#view details.pv-m > summary', true);
     check('Previsão: mês abre por toque com a composição', r.ok && (await b.js(`(() => { const d = document.querySelector('#view details.pv-m'); return d.open && ['Agendado', 'Precisa', 'Média'].every(k => d.innerText.includes(k)); })()`)), r.motivo);
@@ -394,7 +394,7 @@ const titulo = t => console.log('\n■ ' + t);
     check('Distribuir no computador: destinos já abertos', await b.js(`[...document.querySelectorAll('details.dest')].every(d => d.open)`));
     await b.js(`go('inicio')`);
     const ids = await b.js(`[...document.querySelectorAll('#lateral .lat-nav button[data-tab]')].map(x => x.dataset.tab)`);
-    check('menu lateral tem todas as seções', ids.join(',') === 'plano,revisao,distribuir,gastos,reservas,orcamento,previsao,calendario,movs,conciliar,dividas,ajustes', ids.join(','));
+    check('menu lateral tem todas as seções', ids.join(',') === 'plano,revisao,gastos,reservas,orcamento,previsao,calendario,movs,conciliar,dividas,ajustes', ids.join(','));
     check('⋯ do topo escondido no computador', !(await visivel('#bt-mais')));
     for (const id of ids) {
       r = await tocar(`#lateral button[data-tab="${id}"]`, false);
@@ -427,7 +427,7 @@ const titulo = t => console.log('\n■ ' + t);
       await AC.pagarItem(item.id, { data: stHoje(), valor: 30 });
       render();
       const depois = [...document.querySelectorAll('.q-check-feito')].find(el => el.textContent.includes('Conta checklist'));
-      return !!depois && depois.textContent.includes('Pago') && !depois.querySelector('button');
+      return !!depois && depois.textContent.includes('Pago') && !!depois.querySelector('.plano-desmarcar') && !depois.querySelector('.plano-editar');
     })()`));
 
     check('dia 11 distribui o saldo pelas pendências do dia 1 sem antecipar dia 15', await b.js(`(() => {
@@ -485,6 +485,34 @@ const titulo = t => console.log('\n■ ' + t);
     await b.js(`go('reservas')`);
     check('Reservas separa contas e caixinhas para metas no desktop', await b.js(`!!document.querySelector('.reservas-contas') && !!document.querySelector('.reservas-metas')`));
     await b.foto(path.join(SAIDA, 'desktop-reservas-organizadas.png'));
+
+    check('dia 11 omite semana 1 sem aporte, mas conserva uma conta vencida', await b.js(`(() => {
+      const semana = ST.contas.find(c => c.entidade === 'PF' && c.finalidade === 'semanada');
+      const ctx = { ...stCtx('2026-12'), hoje: '2026-12-11' };
+      const dados = { entidade: 'PF', _status: 'atrasado', _data: '2026-12-01', _semana: 1, _realizado: 0, _direto: 0, _falta: 375, valor: 375 };
+      const s1 = { ...dados, id: 'semana-teste', tipo: 'aporte', caixinhaId: semana.id, descricao: 'Semanada de teste' };
+      const conta = { ...dados, id: 'conta-teste', tipo: 'pagamento', descricao: 'Conta atrasada de teste' };
+      const Q = { entidade: 'PF', destinos: [] };
+      const renderizar = i => cartaoCaminho(Q, [i, conta], ctx, false, { porDestino: new Map() });
+      const pendente = renderizar(s1);
+      const parcial = renderizar({ ...s1, _realizado: 90, _status: 'parcial-atrasado' });
+      return !pendente.includes(s1.descricao) && pendente.includes('Editar valor') &&
+        parcial.includes('Guardado · semana encerrada') && parcial.includes(brl(90)) &&
+        !parcial.includes('Marcar guardado');
+    })()`));
+
+    await b.js(`UI.ent = 'PF'; go('plano')`);
+    r = await tocar('.plano-desmarcar[onclick*="' + (await b.js("ST.itens.find(i => i.descricao === 'Conta checklist').id")) + '"]', false);
+    check('desmarcar pagamento abre a confirmação', r.ok && await visivel('#modal-box .btn:not(.ghost)'), r.motivo);
+    await tocar('#modal-box .btn:not(.ghost)', false);
+    await espera(200);
+    check('desmarcar reabre edição PF e mantém o gasto em Movimentos', await b.js(`(() => {
+      const mov = stMovs().find(m => m.descricao === 'Conta checklist');
+      const item = ST.itens.find(i => i.descricao === 'Conta checklist');
+      return !!document.querySelector('#vc-valor') && !!mov && mov.semVinculo &&
+        !!document.querySelector('.plano-editar[onclick*="' + item.id + '"]');
+    })()`));
+    await b.js('fecharModal()');
 
     titulo('Erros de JavaScript');
     check('nenhum erro no console', b.erros.length === 0, b.erros.slice(0, 3).join(' | '));

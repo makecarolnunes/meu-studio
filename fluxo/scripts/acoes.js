@@ -382,6 +382,20 @@ const AC = (function () {
     return { mes, sync };
   }
 
+  async function desmarcarPagamento(id) {
+    const item = stItem(id);
+    if (!item || item.tipo !== 'pagamento') throw _erro('Conta não encontrada.');
+    if (item.entidade === 'PF' && !ST.pfLiberado) throw _erro('Abra o financeiro pessoal para editar.');
+    _planoAberto(item.mes);
+    const { movs, hoje, cfg } = stCtx(item.mes);
+    const atual = FX.itensDoMes(ST.itens, item.mes, movs, hoje, cfg).find(i => i.id === id);
+    if (atual?._status !== 'feito' || !atual._movs.length) throw _erro('Esta conta não tem pagamento para desmarcar.');
+    // O lançamento continua sendo um gasto. O marcador impede religação automática.
+    for (const mov of atual._movs) await stSalvarMeta(mov.tabela, mov.id, { planoItemId: '-' });
+    if (item.dispensado) await retomarItem(id);
+    return item;
+  }
+
   async function editarValorConta(id, valor) {
     const item = stItem(id);
     if (!item || item.tipo !== 'pagamento') throw _erro('Conta não encontrada.');
@@ -1137,7 +1151,7 @@ const AC = (function () {
     fecharMes, reabrirMes, transferir, executarAporte, pagarFatura, registrarGasto, pagarItem, pagarProlabore,
     registrarEntradaPF, confirmarRecebimento, conciliar, prepararExtrato, aplicarExtrato,
     salvarConta, salvarDivida, salvarConfig, classificar, excluirTransferencia, criarContaFixa,
-    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, editarValorConta, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho,
+    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, editarValorConta, desmarcarPagamento, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho,
     revisaoAgora, simularRevisao, garantirRevisao, novaRevisao, decidirRevisao, aplicarAjustes };
 })();
 

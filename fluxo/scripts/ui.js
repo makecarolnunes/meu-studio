@@ -21,7 +21,7 @@ const UI = {
 const TAB_ALIAS = { mes: 'plano', pendencias: 'plano', hoje: 'plano', movimentos: 'movs', extrato: 'conciliar' };
 try {
   const s = JSON.parse(localStorage.getItem('mk_fluxo_ui') || 'null');
-  if (s) { UI.tab = s.tab === 'inicio' ? 'plano' : TAB_ALIAS[s.tab] || s.tab || UI.tab; UI.ent = s.ent || UI.ent; }
+  if (s) { UI.tab = ['inicio', 'distribuir'].includes(s.tab) ? 'plano' : TAB_ALIAS[s.tab] || s.tab || UI.tab; UI.ent = s.ent || UI.ent; }
 } catch (_) {}
 function uiPersist() { try { localStorage.setItem('mk_fluxo_ui', JSON.stringify({ tab: UI.tab, ent: UI.ent })); } catch (_) {} }
 
@@ -49,7 +49,6 @@ const ICO = {
 const NAV = [
   { id: 'plano', rot: 'Plano do mês', ico: 'plano', grupo: '' },
   { id: 'revisao',   rot: 'Revisão da semana',    ico: 'rev',     grupo: '' },
-  { id: 'distribuir', rot: 'Recebimentos',          ico: 'dist',    grupo: '' },
   { id: 'gastos',    rot: 'Gastos',               ico: 'gasto',   grupo: '' },
   { id: 'reservas',  rot: 'Reservas',             ico: 'cofre',   grupo: '' },
   { id: 'orcamento', rot: 'Orçamento',            ico: 'ajuste',  grupo: '' },
@@ -62,8 +61,7 @@ const NAV = [
 ];
 // celular: tela aberta por outra marca o botão "dono" (inclui); o que não tem dono marca o ⋯ do topo
 const NAV_BAIXO = [
-  { id: 'plano', rot: 'Plano do mês', ico: 'plano', inclui: ['revisao'] },
-  { id: 'distribuir', rot: 'Recebimentos', ico: 'dist', inclui: ['calendario', 'previsao'] },
+  { id: 'plano', rot: 'Plano do mês', ico: 'plano', inclui: ['revisao', 'distribuir', 'calendario', 'previsao'] },
   { id: 'gastos', rot: 'Gastos', ico: 'gasto', inclui: ['movs'] },
   { id: 'reservas', rot: 'Reservas', ico: 'cofre', inclui: ['caixinhas'] },
 ];

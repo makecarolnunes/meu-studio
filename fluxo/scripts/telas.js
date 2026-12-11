@@ -496,7 +496,7 @@ function telaPlano() {
         <summary>Entradas, projeção e conferência</summary>
         ${cartaoEntradas(Q)}${cartaoFecha(Q, !!plano, temDiferenca)}
         ${cartaoConferencias(Q, conferencias, temDiferenca)}
-        <button class="lnk" onclick="go('calendario')">Abrir calendário</button>
+        <div class="dist-links"><button class="lnk" onclick="go('calendario')">Abrir calendário</button><button class="lnk" onclick="go('distribuir')">Destinos por recebimento</button></div>
       </details>
       ${itens}
     </div>`;
@@ -636,6 +636,7 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
   const grupos = new Map();
   const porItem = new Map(Q.destinos.filter(e => e.item).map(e => [e.item.id, e]));
   const semanas = new Map(Q.destinos.filter(e => e.semana).map(e => [e.semana.semana.n, e]));
+  const semanasDoMes = new Map(FX.semanas(ctx.mes, ctx.cfg).map(s => [s.n, s]));
   const totalizadores = itens.filter(i => i.tipo === 'aporte' && i.caixinhaId &&
     itens.some(p => p.tipo === 'pagamento' && p.caixinhaId === i.caixinhaId) &&
     FX.modoCaixinha(stConta(i.caixinhaId)) === 'contas');
@@ -646,22 +647,28 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
   itens.filter(i => i.tipo !== 'receita' && !['dispensado', 'reprogramado'].includes(i._status) &&
     (i.tipo !== 'prolabore' || Q.entidade === 'PJ') && !totalizadores.includes(i)).forEach(i => {
     const cx = i.caixinhaId && stConta(i.caixinhaId);
-    const semanada = cx?.finalidade === 'semanada';
+    const semanada = i.tipo === 'aporte' && cx?.finalidade === 'semanada';
+    const semana = semanada && semanasDoMes.get(i._semana);
     const e = porItem.get(i.id) || (semanada && semanas.get(i._semana));
-    if (semanada) semanas.delete(i._semana);
+    const passada = semana && semana.fim < ctx.hoje;
+    const realizado = FX.r2(i._realizado + i._direto);
+    const feitaNaSemana = semanada && (passada || !e);
+    if (feitaNaSemana && realizado <= FX.EPS && i._status !== 'feito') return;
+    const feito = i._status === 'feito' || feitaNaSemana;
+    if (semanada && !feito) semanas.delete(i._semana);
     const reserva = totalizadores.find(a => a.caixinhaId === i.caixinhaId);
-    const feito = i._status === 'feito', pendente = FX.PENDENTE(i._status);
-    const valor = feito ? (FX.r2(i._realizado + i._direto) || Number(i.valor))
+    const pendente = !feito && FX.PENDENTE(i._status);
+    const valor = feito ? (realizado || Number(i.valor))
       : e ? FX.r2(e.valor + (e.coberto || 0)) : i._falta || Number(i.valor);
     const aSeparar = pendente ? e?.valor || 0 : 0;
     const nome = FX.nomeItem(i);
     const tipo = i.tipo === 'pagamento' ? 'pagar' : i.tipo === 'prolabore' ? 'transferir' : 'guardar';
-    const rotulo = { pagar: 'Conta a pagar', transferir: 'Pró-labore', guardar: 'Reserva mensal' }[tipo];
+    const rotulo = { pagar: 'Conta a pagar', transferir: 'Pró-labore', guardar: semanada ? 'Semanada' : 'Reserva mensal' }[tipo];
     const acao = { pagar: 'Marcar pago', transferir: 'Marcar transferido', guardar: 'Marcar guardado' }[tipo];
     const icone = { pagar: ICO.plano, transferir: ICO.setas, guardar: ICO.caixa }[tipo];
     const cobertura = Q.saldoInformado != null && e && agora.porDestino.has(e) ? agora.porDestino.get(e) : null;
     const sugestao = cobertura > FX.EPS ? FX.r2(cobertura + (e.coberto || 0)) : (e?.semContas > FX.EPS ? e.valor : null);
-    const sub = feito ? (i.tipo === 'pagamento' ? 'Pago' : i._direto > FX.EPS ? brl(i._direto) + ' em gastos diretos' : 'Concluído')
+    const sub = feitaNaSemana ? (passada ? 'Guardado · semana encerrada' : 'Guardado') : feito ? (i.tipo === 'pagamento' ? 'Pago' : i._direto > FX.EPS ? brl(i._direto) + ' em gastos diretos' : 'Concluído')
       : i._status === 'encerrado' ? 'Encerrado'
       : [cx && i.tipo === 'pagamento' ? cx.nome : '', reserva && i._data !== reserva._data ? 'Vence ' + dm(i._data) : '', e?.coberto > FX.EPS ? brl(e.coberto) + ' já reservado' : '',
         i._direto > FX.EPS ? brl(i._direto) + ' gasto direto nesta categoria' : ''].filter(Boolean).join(' · ');
@@ -674,6 +681,7 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
         : `<b class="plano-valor">${brl(valor)}</b>`}
       ${pendente && cobertura != null && cobertura < aSeparar ? `<div class="plano-cobertura">${cobertura > FX.EPS ? brl(cobertura) + ' do saldo agora · ' + brl(FX.r2(aSeparar - cobertura)) + ' ficam pendentes' : 'Aguardando saldo'}</div>` : ''}
       ${pendente && !fechado ? `<button class="btn mini sec" onclick="formExecutar('${i.id}', ${sugestao ?? 'null'}, true)" aria-label="${acao} · ${esc(nome)}">${acao}</button>` : ''}
+      ${feito && !fechado && i.tipo === 'pagamento' && i._movs.length ? `<button class="btn mini sec plano-desmarcar" onclick="formDesmarcarPagamento('${i.id}')">Desmarcar pago</button>` : ''}
       ${i.tipo === 'prolabore' && ST.pfLiberado ? `<button class="lnk sm plano-ver-pf" onclick="setEnt('PF')">Ver destinos no pessoal</button>` : ''}
       ${categorias.length ? `<details class="q-categorias" ${feito ? '' : 'open'}><summary>Divisão por categoria</summary>
         ${categorias.map(c => `<div class="kv sm"><span>${esc(c.nome)}</span><b>${brl(c.valor)}</b></div>`).join('')}</details>` : ''}

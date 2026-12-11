@@ -151,6 +151,14 @@ function acDispensar(id) {
 }
 
 // ── ITEM DO PLANO (criar/editar) ─────────────────────────
+function formDesmarcarPagamento(id) {
+  const i = stItem(id);
+  if (!i) return;
+  abrirModal(`<h2>Desmarcar pagamento · ${esc(FX.nomeItem(i))}</h2>
+    <p>A conta volta às pendências para você editar. O lançamento continua em Movimentos e pode ser ligado à conta novamente.</p>
+    ${rodape(`executar(() => AC.desmarcarPagamento('${i.id}'), 'Conta reaberta').then(r => { if (r !== undefined) formValorConta('${i.id}'); })`, 'Desmarcar pago')}`);
+}
+
 function formValorConta(id) {
   const i = stItem(id);
   if (!i) return;
