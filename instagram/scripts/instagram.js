@@ -38,7 +38,7 @@
 
   // ── BOOT ──────────────────────────────────────────────────
   function checkAuth() {
-    var s = localStorage.getItem('mk_session');
+    var s = localStorage.getItem('mk_auth_v2');
     if (!s) { redirectHub(); return; }
     try {
       var sess = JSON.parse(s);

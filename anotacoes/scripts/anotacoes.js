@@ -18,13 +18,13 @@ var _isDirty       = false;
 
 // ── Auth ──────────────────────────────────────────────────────────────
 (function checkAuth() {
-  var s = localStorage.getItem('mk_session');
+  var s = localStorage.getItem('mk_auth_v2');
   if (s) {
     try {
       var sess = JSON.parse(s);
       if (Date.now() < sess.expires) return;
     } catch(e) {}
-    localStorage.removeItem('mk_session');
+    localStorage.removeItem('mk_auth_v2');
   }
   window.location.href = '../';
 })();
@@ -608,8 +608,8 @@ function renderEditImgs() {
   el.innerHTML = '<div class="imgs-grid">' +
     editImgs.map(function(img, i) {
       return '<div class="img-thumb">' +
-        '<img src="' + esc(img.url) + '" alt="' + esc(img.nome || '') +
-          '" onclick="window.open(\'' + esc(img.url) + '\',\'_blank\')">' +
+        '<img data-studio-attachment="' + esc(img.url) + '" alt="' + esc(img.nome || '') +
+          '" onclick="window.mkOpenAttachment(this.dataset.studioAttachment)">' +
         '<button class="img-rm" onclick="removeImg(' + i + ')" aria-label="Remover imagem">&times;</button>' +
       '</div>';
     }).join('') +

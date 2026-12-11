@@ -23,12 +23,19 @@ var DIAS  = ['domingo','segunda-feira','terça-feira','quarta-feira','quinta-fei
 })();
 
 // ── AUTH ──
-function checkAuth(){
-  var s = localStorage.getItem('mk_session');
-  if (s) {
-    try { var sess = JSON.parse(s); if (Date.now() < sess.expires) { showHub(); return; } } catch(e){}
-    localStorage.removeItem('mk_session');
+async function checkAuth(){
+  try {
+    const owner = await DB.auth.currentOwner();
+    if (owner) {
+      localStorage.setItem('mk_auth_v2', JSON.stringify({ ...owner, expires: Date.now() + 8 * 3600000 }));
+      showHub();
+      return;
+    }
+  } catch (error) {
+    console.warn('[auth]', error.message);
+    showErr('Não foi possível validar a sessão. Tente novamente.');
   }
+  localStorage.removeItem('mk_auth_v2');
   showLogin();
 }
 function showLogin(){
@@ -44,47 +51,38 @@ function showHub(){
   loadWidgets();
 }
 async function doLogin(){
-  var user = (document.getElementById('login-user').value || '').trim().toLowerCase();
-  var pass = document.getElementById('login-pass').value || '';
-  var remember = document.getElementById('login-remember').checked;
-  var btn = document.getElementById('login-btn');
-  if (!user || !pass) { showErr('Preencha usuário e senha.'); return; }
-  btn.disabled = true; btn.textContent = 'Verificando...';
-  if (typeof DB === 'undefined') {
-    var diag = 'Erro interno: DB não definido.';
-    if (typeof supabase === 'undefined') diag = 'Erro: CDN supabase-js não carregou (sem internet?).';
-    else if (!window.ENV || !window.ENV.SUPABASE_URL) diag = 'Erro: config.js sem SUPABASE_URL.';
-    showErr(diag); btn.disabled = false; btn.textContent = 'Entrar'; return;
+  const email = document.getElementById('login-user');
+  const button = document.getElementById('login-btn');
+  if (!email.value.trim() || !email.checkValidity()) {
+    showErr('Informe um e-mail válido.');
+    return;
   }
-  if (window._SB_ERROR) { showErr('Erro Supabase: ' + window._SB_ERROR); btn.disabled = false; btn.textContent = 'Entrar'; return; }
+  button.disabled = true;
   try {
-    var r = await DB.auth.login(user, pass);
-    if (r) {
-      var expires = Date.now() + (remember ? 30*24*60*60*1000 : 8*60*60*1000);
-      localStorage.setItem('mk_session', JSON.stringify({ expires: expires, usuario: r.usuario, nivel: r.nivel }));
-      showHub();
-    } else {
-      showErr('Usuário ou senha incorretos.');
-      document.getElementById('login-pass').value = '';
-      document.getElementById('login-pass').focus();
-    }
-  } catch(e) {
-    console.error('[doLogin]', e);
-    showErr('Erro: ' + ((e && e.message) ? e.message : String(e)));
-  } finally { btn.disabled = false; btn.textContent = 'Entrar'; }
+    await DB.auth.sendLink(email.value.trim(), new URL('./', location.href).href);
+    showErr('Se o endereço puder acessar o Meu Studio, você receberá um link. Abra-o neste mesmo navegador.', true);
+  } catch (error) {
+    console.warn('[auth]', error.message);
+    showErr('Não foi possível enviar o link. Confira o e-mail e tente novamente em instantes.', true);
+  } finally {
+    button.disabled = false;
+  }
 }
-function doLogout(){ localStorage.removeItem('mk_session'); showLogin(); }
-function showErr(msg){
+async function doLogout(){
+  try { await DB.auth.logout(); }
+  finally { location.replace(new URL('./', location.href)); }
+}
+function showErr(msg, keepVisible){
   var e = document.getElementById('login-err');
   e.textContent = msg; e.style.display = 'block';
-  setTimeout(function(){ e.style.display = 'none'; }, 3000);
+  if (!keepVisible) setTimeout(function(){ e.style.display = 'none'; }, 3000);
 }
 
 // ── SAUDAÇÃO ──
 function renderGreeting(){
   var h = new Date().getHours();
   var saud = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-  var sess = safeJSON(localStorage.getItem('mk_session'), null);
+  var sess = safeJSON(localStorage.getItem('mk_auth_v2'), null);
   var u = (sess && sess.usuario) ? sess.usuario : 'carol';
   var nome = u.charAt(0).toUpperCase() + u.slice(1);
   var g = document.getElementById('hub-greet'); if (g) g.textContent = saud + ', ' + nome;

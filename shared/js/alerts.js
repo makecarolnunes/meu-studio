@@ -58,7 +58,7 @@
   function fmtComp(s){ var d=parseDate(s); if(!d) return ''; return ('0'+(d.getMonth()+1)).slice(-2)+'/'+d.getFullYear(); }
 
   function hasSession(){
-    try{ var s=JSON.parse(localStorage.getItem('mk_session')||'null'); return !!(s && s.expires && Date.now() < s.expires); }
+    try{ var s=JSON.parse(localStorage.getItem('mk_auth_v2')||'null'); return !!(s && s.expires && Date.now() < s.expires); }
     catch(e){ return false; }
   }
 

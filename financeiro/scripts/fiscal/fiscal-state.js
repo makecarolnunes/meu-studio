@@ -73,13 +73,13 @@ function fsToast(msg, ms = 2200) {
 }
 
 function fsCheckAuth() {
-  const session = localStorage.getItem('mk_session');
+  const session = localStorage.getItem('mk_auth_v2');
   if (session) {
     try {
       const { expires } = JSON.parse(session);
       if (Date.now() < expires) return true;
     } catch(_) {}
-    localStorage.removeItem('mk_session');
+    localStorage.removeItem('mk_auth_v2');
   }
   return false;
 }

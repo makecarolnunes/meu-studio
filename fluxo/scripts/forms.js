@@ -730,38 +730,19 @@ async function verLog() {
 // Admin do Início (a Carol) entra direto, sem segunda senha. Outros
 // usuários usam o login pessoal antigo (usuarios_pessoal).
 function hubAdmin() {
-  try { const s = JSON.parse(localStorage.getItem('mk_session') || 'null'); return !!(s && s.nivel === 'admin' && Date.now() < s.expires); }
+  try { const s = JSON.parse(localStorage.getItem('mk_auth_v2') || 'null'); return !!(s && s.nivel === 'admin' && Date.now() < s.expires); }
   catch (_) { return false; }
 }
 async function abrirLoginPF() {
-  if (hubAdmin()) {
-    localStorage.removeItem('mk_fluxo_pf_bloqueado');
-    ST.pfLiberado = true; fecharModal(); toast('Pessoal liberado');
-    await recarregar();
-    return;
-  }
-  abrirModal(`<h2>Financeiro pessoal</h2><p class="muted sm">Acesso privado — mesmo usuário do antigo módulo Pessoal.</p>
-    ${campo('Usuário', `<input class="fi" id="lp-user" autocomplete="username" autocapitalize="off" autofocus>`)}
-    ${campo('Senha', `<input class="fi" type="password" id="lp-pass" autocomplete="current-password" onkeydown="if(event.key==='Enter')acLoginPF()">`)}
-    <label class="chk"><input type="checkbox" id="lp-lembrar"> Lembrar neste aparelho (30 dias)</label>
-    <div id="lp-err" class="neg sm"></div>
-    ${rodape('acLoginPF()', 'Entrar')}`);
-}
-async function acLoginPF() {
-  const u = $v('lp-user').trim(), p = $v('lp-pass');
-  if (!u || !p) return;
-  try {
-    const user = await DB.pessoal.auth.login(u, p);
-    if (!user) { document.getElementById('lp-err').textContent = 'Usuário ou senha incorretos'; return; }
-    const dur = $v('lp-lembrar') ? 30 * 864e5 : 8 * 36e5;
-    localStorage.setItem('mk_session_pessoal', JSON.stringify({ id: user.id, usuario: user.usuario, expires: Date.now() + dur }));
-    ST.pfLiberado = true;
-    fecharModal(); toast('Pessoal liberado');
-    await recarregar();
-  } catch (e) { document.getElementById('lp-err').textContent = 'Erro de conexão'; }
+  if (!hubAdmin()) { window.location.href = '../'; return; }
+  localStorage.removeItem('mk_fluxo_pf_bloqueado');
+  ST.pfLiberado = true;
+  fecharModal();
+  toast('Pessoal liberado');
+  await recarregar();
 }
 function sairPF() {
-  localStorage.removeItem('mk_session_pessoal');
+  localStorage.removeItem('mk_auth_v2_pessoal');
   localStorage.setItem('mk_fluxo_pf_bloqueado', '1');   // admin: esconde a PF neste aparelho até "Entrar no pessoal"
   ST.pfLiberado = false; ST.entradasPF = []; ST.saidasPF = []; stInvalidar();
   UI.ent = 'PJ'; render(); toast('Pessoal bloqueado neste aparelho');

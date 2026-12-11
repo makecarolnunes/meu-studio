@@ -8,10 +8,10 @@
   /* Auth guard — redireciona ao hub se não houver sessão válida */
   (function(){
     try {
-      var s = JSON.parse(localStorage.getItem('mk_session') || 'null');
+      var s = JSON.parse(localStorage.getItem('mk_auth_v2') || 'null');
       if (s && s.expires && Date.now() < s.expires) return;
     } catch(e) {}
-    localStorage.removeItem('mk_session');
+    localStorage.removeItem('mk_auth_v2');
     window.location.href = '../';
   })();
   </script>
@@ -755,7 +755,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="../config.js"></script>
-<script src="../shared/js/db.js"></script>
+<script src="../shared/js/db.js?v=20261210-auth"></script>
 
 <script>
 // ══════════════════════════════════════════════════════════════
@@ -1394,6 +1394,6 @@ if (!localStorage.getItem('mk_claude_key')) {
 }
 </script>
 
-<script src="../shared/js/sidebar.js"></script>
+<script src="../shared/js/sidebar.js?v=20261210-auth"></script>
 </body>
 </html>

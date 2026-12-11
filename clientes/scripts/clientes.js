@@ -82,13 +82,13 @@ function setEquipeF(v) {
 }
 
 function checkAuth() {
-  const session = localStorage.getItem('mk_session');
+  const session = localStorage.getItem('mk_auth_v2');
   if (session) {
     try {
       const { expires } = JSON.parse(session);
       if (Date.now() < expires) return;
     } catch(_) {}
-    localStorage.removeItem('mk_session');
+    localStorage.removeItem('mk_auth_v2');
   }
   window.location.href = '../';
 }

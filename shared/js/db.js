@@ -10,9 +10,11 @@
 // ============================================================
 
 // Computa SHA-256 usando Web Crypto API nativa (sem dependências)
-async function _sha256(str) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+function _clearStudioSession() {
+  localStorage.removeItem('mk_auth_v2');
+  localStorage.removeItem('mk_auth_v2_pessoal');
+  localStorage.removeItem('mk_session');
+  localStorage.removeItem('mk_session_pessoal');
 }
 
 // Lê de config.js (window.ENV) — nunca hardcode aqui
@@ -30,13 +32,24 @@ window._SB_ERROR = null;
     return;
   }
   try {
-    _sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+    _sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON, {
+      auth: { storageKey: 'meu-studio-auth', flowType: 'pkce' },
+    });
     console.info('[supabase-client] OK — projeto:', SUPABASE_URL);
   } catch(err) {
     window._SB_ERROR = err.message || String(err);
     console.error('[supabase-client] createClient falhou:', window._SB_ERROR);
   }
 })();
+
+if (_sb) _sb.auth.onAuthStateChange((event, session) => {
+  if (!session) _clearStudioSession();
+  if (event === 'SIGNED_OUT') {
+    const cached = Object.keys(localStorage).filter(key =>
+      /^mk_(entries|saidas|noivas|orcamentos|fluxo_cache_v1|pess_.*|fiscal_.*|cliente_contatos|alertas_cache|claude_key)$/.test(key));
+    cached.forEach(key => localStorage.removeItem(key));
+  }
+});
 
 function _guard() {
   if (window._SB_ERROR) throw new Error(window._SB_ERROR);
@@ -1159,16 +1172,36 @@ window.DB = {
   },
 
   auth: {
-    // Retorna { id, usuario, nivel } se válido, null se inválido, lança erro se offline
-    async login(usuario, senha) {
+    async currentOwner() {
       _guard();
-      const hash = await _sha256(senha);
-      const { data, error } = await _sb.rpc('autenticar', {
-        p_usuario:    usuario.toLowerCase().trim(),
-        p_senha_hash: hash,
+      const { data: sessionData, error: sessionError } = await _sb.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (!sessionData.session) return null;
+      const { data: allowed, error } = await _sb.rpc('meu_studio_owner');
+      if (error) throw error;
+      if (!allowed) {
+        await this.logout();
+        return null;
+      }
+      return { usuario: 'Carol', nivel: 'admin' };
+    },
+
+    async sendLink(email, redirectTo) {
+      _guard();
+      const { error } = await _sb.auth.signInWithOtp({
+        email, options: { emailRedirectTo: redirectTo },
       });
       if (error) throw error;
-      return (data && data.length > 0) ? data[0] : null;
+    },
+
+    async logout() {
+      _clearStudioSession();
+      if (!_sb) return;
+      const { error } = await _sb.auth.signOut({ scope: 'local' });
+      if (error) {
+        localStorage.removeItem('meu-studio-auth');
+        throw error;
+      }
     },
   },
 
@@ -1214,20 +1247,6 @@ window.DB = {
   //  saidas_pessoal. Sincronização empresa->pessoal via trigger.
   // ──────────────────────────────────────────────────────────────
   pessoal: {
-    auth: {
-      // Retorna { id, usuario } se válido, null se inválido
-      async login(usuario, senha) {
-        _guard();
-        const hash = await _sha256(senha);
-        const { data, error } = await _sb.rpc('autenticar_pessoal', {
-          p_usuario:    usuario.toLowerCase().trim(),
-          p_senha_hash: hash,
-        });
-        if (error) throw error;
-        return (data && data.length > 0) ? data[0] : null;
-      },
-    },
-
     entradas: {
       async list() {
         _guard();
@@ -1687,3 +1706,63 @@ function _despToDb(d) {
     obs: d.obs || null,
   };
 }
+
+(function privateAttachments() {
+  if (!_sb) return;
+  const buckets = new Set(['comprovantes', 'anotacoes', 'fiscal-documentos']);
+  const origin = new URL(window.ENV.SUPABASE_URL).origin;
+  function locator(value) {
+    try {
+      const url = new URL(value);
+      if (url.origin !== origin) return null;
+      const match = url.pathname.match(/^\/storage\/v1\/object\/public\/([^/]+)\/(.+)$/);
+      if (!match || !buckets.has(match[1])) return null;
+      return { bucket: match[1], path: decodeURIComponent(match[2]) };
+    } catch (_) { return null; }
+  }
+  async function sign(ref) {
+    const { data, error } = await _sb.storage.from(ref.bucket).createSignedUrl(ref.path, 60);
+    if (error) throw error;
+    return data.signedUrl;
+  }
+  window.mkOpenAttachment = async function (value) {
+    const ref = locator(value);
+    if (!ref) {
+      try {
+        const url = new URL(value);
+        if (url.protocol === 'https:') window.open(url.href, '_blank', 'noopener');
+      } catch (_) {}
+      return;
+    }
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) { window.alert('Permita abrir uma nova aba para visualizar o anexo.'); return; }
+    tab.opener = null;
+    try { tab.location.replace(await sign(ref)); }
+    catch (_) {
+      tab.close();
+      window.alert('Não foi possível abrir o anexo. Confira sua sessão e tente de novo.');
+    }
+  };
+  document.addEventListener('click', event => {
+    const link = event.target.closest?.('a[href]');
+    if (!link || !locator(link.href)) return;
+    event.preventDefault();
+    window.mkOpenAttachment(link.href);
+  });
+  function loadImage(img) {
+    const ref = locator(img.dataset.studioAttachment);
+    if (!ref || img.dataset.studioLoading) return;
+    img.dataset.studioLoading = '1';
+    sign(ref).then(url => { img.src = url; }).catch(() => {
+      img.alt = 'Anexo indisponível';
+      delete img.dataset.studioLoading;
+    });
+  }
+  new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.nodeType !== 1) continue;
+      if (node.matches('img[data-studio-attachment]')) loadImage(node);
+      node.querySelectorAll('img[data-studio-attachment]').forEach(loadImage);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();

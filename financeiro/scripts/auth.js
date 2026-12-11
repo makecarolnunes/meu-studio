@@ -4,13 +4,13 @@
 // ════════════════════════════════════════════════════════════
 
 function checkAuth() {
-    const session = localStorage.getItem('mk_session');
+    const session = localStorage.getItem('mk_auth_v2');
     if (session) {
         try {
             const { expires } = JSON.parse(session);
             if (Date.now() < expires) { showApp(); return; }
         } catch(_) {}
-        localStorage.removeItem('mk_session');
+        localStorage.removeItem('mk_auth_v2');
     }
     window.location.href = '../';
 }
@@ -26,9 +26,9 @@ function showApp() {
     }).catch(() => {});
 }
 
-function doLogout() {
-    localStorage.removeItem('mk_session');
-    window.location.href = '../';
+async function doLogout() {
+    try { await DB.auth.logout(); }
+    finally { window.location.href = '../'; }
 }
 
 function toggleEye() {
