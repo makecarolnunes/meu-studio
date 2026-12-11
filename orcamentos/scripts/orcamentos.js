@@ -501,25 +501,32 @@ async function finEntryCreate(entry) {
 // ══════════════════════════════════════════════════════════
 //  WHATSAPP — mensagem de confirmação (igual ao confirmacao.html)
 // ══════════════════════════════════════════════════════════
-function buildConfirmacaoMessage(nome, slots, total, sinal, saldo, endereco, localTipo) {
+function agruparAtendimentos(slots, localPadrao, enderecoCliente) {
+  const grupos = new Map();
+  for (const slot of slots) {
+    const data = slot.data || '';
+    const local = localDoServico(slot.servico) || localPadrao || 'studio';
+    const chave = data + '|' + local;
+    if (!grupos.has(chave)) {
+      const endereco = local === 'studio' ? END_STUDIO
+        : (enderecoCliente !== END_STUDIO ? enderecoCliente : '');
+      grupos.set(chave, { data, local, endereco, slots: [] });
+    }
+    grupos.get(chave).slots.push(slot);
+  }
+  return [...grupos.values()];
+}
+
+function buildConfirmacaoMessage(nome, slots, total, sinal, saldo, enderecoSalvo, localTipo) {
   const linhas = [];
   linhas.push('Obrigada, ' + (nome || '[nome]') + '!');
 
-  // Agrupar slots por data
-  const porData = {};
-  slots.forEach(s => {
-    const key = s.data || '__semdata__';
-    if (!porData[key]) porData[key] = [];
-    porData[key].push(s);
-  });
-  const datas = Object.keys(porData).sort();
-  const plural = slots.length > 1 || datas.length > 1;
-  linhas.push(plural ? 'Seus agendamentos estão confirmados ✅' : 'Seu agendamento está confirmado ✅');
+  const atendimentos = agruparAtendimentos(slots, localTipo, enderecoSalvo);
+  atendimentos.sort((a, b) => (a.data || '9999').localeCompare(b.data || '9999'));
+  linhas.push(slots.length > 1 ? 'Seus agendamentos estão confirmados ✅' : 'Seu agendamento está confirmado ✅');
 
-  const tipoLocalStr = (localTipo === 'domicilio') ? 'em domicílio' : 'no studio';
-
-  datas.forEach(dataKey => {
-    const grupo = porData[dataKey];
+  atendimentos.forEach(({ data, local, endereco, slots: grupo }) => {
+    const tipoLocalStr = local === 'domicilio' ? 'em domicílio' : 'no studio';
     linhas.push('');
 
     // Contar tipos de serviço no grupo
@@ -537,7 +544,7 @@ function buildConfirmacaoMessage(nome, slots, total, sinal, saldo, endereco, loc
       if (iniMin === null || start < iniMin) iniMin = start;
       if (fimMax === null || end   > fimMax) fimMax = end;
     });
-    if (dataKey !== '__semdata__') linhas.push('*Data:* ' + fmtDateWeekFull(dataKey));
+    if (data) linhas.push('*Data:* ' + fmtDateWeekFull(data));
     if (iniMin !== null) {
       const horaIni = pad2(Math.floor(iniMin / 60) % 24) + ':' + pad2(iniMin % 60);
       const horaFim = pad2(Math.floor(fimMax / 60) % 24) + ':' + pad2(fimMax % 60);
@@ -924,8 +931,7 @@ function buildGrupoDescricao(grupo, ctx, total, sinal, saldo, inicioFmt, fimFmt)
     .join('\n');
 }
 
-// Constrói eventos da agenda agrupando slots por data:
-// mesma data com vários serviços → UM evento (12h30–18h30); datas diferentes → eventos separados.
+// Constrói um evento da agenda para cada combinação de data e local.
 //
 // `ctx` = { nome, slots, endereco, total, sinal, saldo, telefone, equipe,
 //           responsavel, repasse, forma, obs, localTipo }
@@ -933,33 +939,25 @@ function buildGrupoDescricao(grupo, ctx, total, sinal, saldo, inicioFmt, fimFmt)
 // `responsavel` → profissional da MINHA equipe que executa (muda o título e
 //                 acrescenta o bloco financeiro do repasse na descrição)
 function buildEventos(ctx) {
-  const { nome, slots, endereco, telefone, equipe } = ctx;
+  const { nome, slots, equipe } = ctx;
   const total = parseFloat(ctx.total) || 0;
   const sinal = parseFloat(ctx.sinal) || 0;
   const saldo = parseFloat(ctx.saldo) || 0;
   const resp  = (ctx.responsavel || '').trim();
   const eventos = [];
   const localTipo = ctx.localTipo || fechLocal;
-  const local = localTipo === 'studio' ? 'Studio' : 'Domicílio';
   const nomeComEquipe = (nome || '[nome]') + (equipe ? ' — Equipe ' + equipe : '');
 
   // Título do atendimento executado pela minha equipe deixa isso explícito
   // logo no começo — bate o olho na agenda e sabe que não é comigo.
-  const tituloEvento = (inicioFmt, fimFmt, resumo) => resp
+  const tituloEvento = (inicioFmt, fimFmt, resumo, local) => resp
     ? 'EQUIPE | ' + resp + ' | ' + inicioFmt + ' | Cliente: ' + (nome || '[nome]') + ' | ' + resumo + ' | ' + local
     : inicioFmt + ' - ' + fimFmt + ' | ' + nomeComEquipe + ' | ' + resumo + ' | ' + local;
 
-  // Agrupa por data, preservando a ordem de aparição
-  const byData = {};
-  const ordem = [];
-  (slots || []).forEach(s => {
-    if (!s.data || !s.horario) return;   // sem data/horário não vira evento
-    if (!byData[s.data]) { byData[s.data] = []; ordem.push(s.data); }
-    byData[s.data].push(s);
-  });
-
-  ordem.forEach(dataKey => {
-    const grupo = byData[dataKey];
+  const agendaveis = (slots || []).filter(s => s.data && s.horario);
+  agruparAtendimentos(agendaveis, localTipo, ctx.endereco).forEach(atendimento => {
+    const { data, endereco, slots: grupo } = atendimento;
+    const local = atendimento.local === 'domicilio' ? 'Domicílio' : 'Studio';
 
     // início = menor horário do grupo; fim = maior (horário + duração)
     let iniMin = null, fimMax = null;
@@ -979,7 +977,7 @@ function buildEventos(ctx) {
     if (grupo.length === 1) {
       // Um único serviço na data — comportamento padrão
       const s = grupo[0];
-      titulo = tituloEvento(inicioFmt, fimFmt, abrevServico(s.servico));
+      titulo = tituloEvento(inicioFmt, fimFmt, abrevServico(s.servico), local);
       const desc = linhasAlerta(ctx);
       desc.push('Cliente: ' + (nome || ''));
       desc.push('Serviço: ' + (s.servico || ''));
@@ -996,19 +994,19 @@ function buildEventos(ctx) {
         .concat(linhasRodape(ctx, sinal, saldo))
         .join('\n');
     } else {
-      // Vários serviços na mesma data — UM evento agrupado
-      titulo = tituloEvento(inicioFmt, fimFmt, resumoServicosGrupo(grupo));
-      descricao = buildGrupoDescricao(grupo, ctx, total, sinal, saldo, inicioFmt, fimFmt);
+      // Vários serviços na mesma data e no mesmo local
+      titulo = tituloEvento(inicioFmt, fimFmt, resumoServicosGrupo(grupo), local);
+      descricao = buildGrupoDescricao(grupo, { ...ctx, endereco }, total, sinal, saldo, inicioFmt, fimFmt);
     }
 
     eventos.push({
       titulo,
-      startISO: toISO(dataKey, horaInicio),
-      endISO:   toISO(dataKey, horaFim),
+      startISO: toISO(data, horaInicio),
+      endISO:   toISO(data, horaFim),
       endereco,
       descricao,
       durMinutes: fimMax - iniMin,
-      data: dataKey,
+      data,
       horario: horaInicio,
     });
   });
@@ -1559,9 +1557,11 @@ function pintarEndereco(prefix) {
   const inp = document.getElementById(prefix + '-addr');
   if (!inp) return;
   const local = prefix === 'act' ? actLocal : (prefix === 'add' ? addLocal : fechLocal);
-  const studio = local !== 'domicilio';
-  const atual = inp.value.trim();
-  if (atual && atual !== END_STUDIO) enderecoCliente[prefix] = atual;
+  const e = prefix === 'act' ? entries.find(e => String(e.ID) === String(activeId)) : null;
+  const slots = prefix === 'add' ? addSlots : prefix === 'fech' ? fechSlots
+    : actEditSlots.length ? actEditSlots : (e ? entrySlots(e) : []);
+  const studio = !temAtendimentoEmDomicilio(slots, local);
+  if (!inp.readOnly) enderecoCliente[prefix] = inp.value.trim();
 
   inp.value    = studio ? END_STUDIO : enderecoCliente[prefix];
   inp.readOnly = studio;
@@ -1580,7 +1580,22 @@ function pintarEndereco(prefix) {
 function resetEndereco(prefix, enderecoSalvo) {
   enderecoCliente[prefix] = (enderecoSalvo && enderecoSalvo !== END_STUDIO) ? enderecoSalvo : '';
   const inp = document.getElementById(prefix + '-addr');
-  if (inp) inp.value = '';
+  if (inp) {
+    inp.value = enderecoCliente[prefix];
+    inp.readOnly = false;
+  }
+}
+
+function temAtendimentoEmDomicilio(slots, localPadrao) {
+  return slots.length
+    ? slots.some(s => (localDoServico(s.servico) || localPadrao) === 'domicilio')
+    : localPadrao === 'domicilio';
+}
+
+function enderecoDosAtendimentos(prefix, slots, localPadrao) {
+  if (!temAtendimentoEmDomicilio(slots, localPadrao)) return END_STUDIO;
+  const campo = document.getElementById(prefix + '-addr');
+  return campo && !campo.readOnly ? campo.value.trim() : enderecoCliente[prefix];
 }
 
 // Total usado na prévia de valores e na mensagem de orçamento.
@@ -2020,6 +2035,7 @@ function syncAddSlot(id, campo, valor) {
 }
 
 function recalcAddTotal() {
+  pintarEndereco('add');
   const total = addSlots.reduce((sum, s) => sum + (parseFloat(s.valorUnit) || 0) * slotQtd(s), 0);
   document.getElementById('add-valor').value = total ? fmt(total) : '';
   updateRespResumo('add');
@@ -2143,10 +2159,7 @@ async function saveNew(opts) {
     if (localNovo) break;
   }
   if (addLocalManual || localNovo || addLocal === 'domicilio') localNovo = addLocal;
-  const enderecoNovo = localNovo === 'studio' ? END_STUDIO
-    : (localNovo === 'domicilio'
-        ? ((document.getElementById('add-addr') || {}).value || '').trim()
-        : '');
+  const enderecoNovo = localNovo ? enderecoDosAtendimentos('add', slotsValidos, localNovo) : '';
 
   const entry = {
     ID:           String(Date.now()),
@@ -2251,9 +2264,8 @@ function openAction(id) {
   // Local do atendimento + endereço — editáveis em qualquer status.
   // Sem local gravado, deduz do nome do serviço.
   resetEndereco('act', e.EnderecoEvento);
+  renderActEditSlots(e);   // define actEditSlots — endereço e respTotal('act') dependem dele
   syncActLocalUI(e.LocalTipo || localDoServico(e.Servico) || 'studio');
-
-  renderActEditSlots(e);   // define actEditSlots — respTotal('act') depende dele
   updateRespResumo('act');
   renderActSlots(e);
   renderActGcalSection(e);
@@ -2277,6 +2289,7 @@ async function applyStatusValue(newStatus) {
   // Seções que dependem do status (slots, Google Agenda, mensagem WhatsApp, botão Fechar)
   renderActRevisar(e);
   renderActEditSlots(e);
+  pintarEndereco('act');
   renderActSlots(e);
   renderActGcalSection(e);
   renderActWaSection(e);
@@ -2442,11 +2455,8 @@ async function saveAction() {
   e.Cacheada    = isCacheadaChecked('act');
 
   // Local + endereço do atendimento (endereço é opcional em qualquer status)
-  const addrInp = document.getElementById('act-addr');
   e.LocalTipo      = actLocal;
-  e.EnderecoEvento = actLocal === 'domicilio'
-    ? ((addrInp && addrInp.value.trim()) || '')
-    : END_STUDIO;
+  e.EnderecoEvento = enderecoDosAtendimentos('act', slotsForPack, actLocal);
 
   // Salvar propostas se for noiva (por origem ou serviço)
   if (isNoivaEntry(e) && actPropostas.length > 0) {
@@ -2689,6 +2699,7 @@ function syncFechSlot(id, campo, valor) {
 }
 
 function recalcFechTotalFromSlots() {
+  pintarEndereco('fech');
   const total = fechSlots.reduce((sum, s) => sum + (parseFloat(s.valorUnit) || 0) * slotQtd(s), 0);
   if (total > 0) {
     document.getElementById('fech-total').value = total.toFixed(2);
@@ -2761,9 +2772,7 @@ async function confirmarFechamento() {
 
   // Endereço é opcional: a cliente pode informar depois do fechamento — dá para
   // completar no orçamento a qualquer momento (seção Atendimento).
-  const endereco = fechLocal === 'studio'
-    ? END_STUDIO
-    : (document.getElementById('fech-addr').value.trim() || '');
+  const endereco = enderecoDosAtendimentos('fech', slotsValidos, fechLocal);
 
   // ── Ativa loading e bloqueia o botão ──
   const fechBtn = document.getElementById('fech-confirm-btn');
@@ -3438,6 +3447,7 @@ function removerActEditSlot(id) {
 
 // Prévia ao vivo: atualiza o cartão de vitais + o valor enviado (sem salvar).
 function recalcActEdit() {
+  pintarEndereco('act');
   const validos = actEditSlots.filter(s => s.servico);
   const total = validos.reduce((sum, s) => sum + (parseFloat(s.valorUnit) || 0) * slotQtd(s), 0);
   const datas = validos.map(s => s.data).filter(Boolean).sort();
@@ -3714,7 +3724,6 @@ async function adicionarAgendaDeAction() {
 
   // Recuperar dados armazenados no fechamento
   const localTipoSalvo = e.LocalTipo || 'studio';
-  fechLocal = localTipoSalvo; // atualiza global para buildEventos usar título correto
   const endereco = e.EnderecoEvento || (localTipoSalvo === 'studio' ? END_STUDIO : '');
   const total = parseFloat(e.ValorFechado) || 0;
   const sinal = parseFloat(e.SinalFech)    || Math.round(total * 0.30 * 100) / 100;
