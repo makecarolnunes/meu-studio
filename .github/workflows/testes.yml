@@ -34,5 +34,8 @@ jobs:
           node fluxo/tests/assistente.js
       - name: Testar interface com banco simulado
         run: |
-          export CHROME="$(command -v google-chrome || command -v chromium)"
+          browser="$(command -v google-chrome || command -v chromium)"
+          export CHROME="$RUNNER_TEMP/meu-studio-chrome"
+          printf '#!/bin/bash\nexec "%s" --no-sandbox "$@"\n' "$browser" > "$CHROME"
+          chmod +x "$CHROME"
           node fluxo/tests/navegador.js "$RUNNER_TEMP/meu-studio-telas"
