@@ -1193,6 +1193,15 @@ window.DB = {
       return { usuario: 'Carol', nivel: 'admin' };
     },
 
+    async signInWithGoogle(redirectTo) {
+      _guard();
+      const { error } = await _sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo },
+      });
+      if (error) throw error;
+    },
+
     async sendLink(email, redirectTo) {
       _guard();
       const { error } = await _sb.auth.signInWithOtp({

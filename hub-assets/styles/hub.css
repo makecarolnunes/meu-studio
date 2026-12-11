@@ -112,5 +112,6 @@
 .login-field:focus{border-color:var(--border-strong);box-shadow:var(--focus-ring);}
 .login-remember{display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--text-muted);margin-bottom:20px;cursor:pointer;}
 .login-btn{width:100%;padding:14px;background:var(--brand);color:#fff;border:none;border-radius:10px;font-size:.95rem;font-weight:600;font-family:inherit;cursor:pointer;}
+.login-btn-google{margin-bottom:12px;}
 .login-btn:disabled{opacity:.6;cursor:not-allowed;}
 .login-err{margin-top:12px;background:var(--danger-soft);color:var(--danger);border-radius:10px;padding:10px 14px;font-size:.85rem;display:none;text-align:center;}

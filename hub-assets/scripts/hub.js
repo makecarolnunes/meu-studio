@@ -28,7 +28,7 @@ async function checkAuth(){
     const owner = await DB.auth.currentOwner();
     if (owner) {
       localStorage.setItem('mk_auth_v2', JSON.stringify({ ...owner, expires: Date.now() + 8 * 3600000 }));
-      showHub();
+      if (!retomarCapturaOrcamento()) showHub();
       return;
     }
   } catch (error) {
@@ -38,6 +38,21 @@ async function checkAuth(){
   localStorage.removeItem('mk_auth_v2');
   showLogin();
 }
+function retomarCapturaOrcamento() {
+  let captura;
+  try {
+    captura = sessionStorage.getItem('orca_captura_pos_login');
+    if (!captura) return false;
+    sessionStorage.removeItem('orca_captura_pos_login');
+  } catch (_) {
+    return false;
+  }
+  const url = new URL('./orcamentos/orcamentos_novo.html', location.href);
+  url.search = captura;
+  location.replace(url.href);
+  return true;
+}
+
 function showLogin(){
   document.getElementById('login-overlay').style.display = 'flex';
   document.getElementById('hub-app').style.display = 'none';
@@ -49,6 +64,18 @@ function showHub(){
   renderGreeting();
   renderEye();
   loadWidgets();
+}
+async function doGoogleLogin(){
+  const button = document.getElementById('login-google');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await DB.auth.signInWithGoogle(new URL('./', location.href).href);
+  } catch (error) {
+    console.warn('[auth Google]', error.message);
+    showErr('Não foi possível iniciar o login com Google. Tente novamente.', true);
+    button.disabled = false;
+  }
 }
 async function doLogin(){
   const email = document.getElementById('login-user');

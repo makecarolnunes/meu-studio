@@ -16,6 +16,7 @@ async function main() {
       onAuthStateChange(fn) { authListener = fn; },
       async getSession() { return { data: { session } }; },
       async signInWithOtp(input) { received = input; return {}; },
+      async signInWithOAuth(input) { received = input; return {}; },
       async signOut() { session = null; authListener('SIGNED_OUT', null); return {}; },
     },
     async rpc(name) {
@@ -35,6 +36,9 @@ async function main() {
   await window.DB.auth.sendLink('test@example.com', 'https://example.com/app/');
   assert.equal(received.email, 'test@example.com');
   assert.equal(received.options.emailRedirectTo, 'https://example.com/app/');
+  await window.DB.auth.signInWithGoogle('https://example.com/app/');
+  assert.equal(received.provider, 'google');
+  assert.equal(received.options.redirectTo, 'https://example.com/app/');
   session = { user: { id: 'unlisted' } };
   assert.equal(await window.DB.auth.currentOwner(), null);
   assert.equal(localStorage.mk_auth_v2, undefined);
