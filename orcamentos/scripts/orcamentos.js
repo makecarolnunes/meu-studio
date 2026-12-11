@@ -1370,12 +1370,12 @@ function renderRevisarAviso() {
   if (cnt) cnt.textContent = n || '';
   const box = document.getElementById('revisar-aviso');
   if (!box) return;
-  if (!n || curFilter === 'revisar') { box.innerHTML = ''; return; }
+  if (!n) { box.innerHTML = ''; return; }
   box.innerHTML =
     '<button class="revisar-aviso" onclick="setF(\'revisar\')">' +
       '<span class="revisar-aviso-n">' + n + '</span>' +
-      '<span class="revisar-aviso-txt">' + (n === 1 ? 'pedido do WhatsApp para revisar' : 'pedidos do WhatsApp para revisar') + '</span>' +
-      '<span class="revisar-aviso-ver">Ver</span>' +
+      '<span class="revisar-aviso-txt">' + (n === 1 ? 'Orçamento em A revisar' : 'Orçamentos em A revisar') + '</span>' +
+      '<span class="revisar-aviso-ver">Ver pedidos</span>' +
     '</button>';
 }
 function setOrigem(v) { curOrigem = v; localStorage.setItem('orca_cur_origem', v); render(); }
@@ -2221,8 +2221,8 @@ function openAction(id) {
   activeId = id;
 
   document.getElementById('act-avatar').textContent = initials(e.Cliente);
-  document.getElementById('act-name').textContent   = e.Cliente || '—';
-  document.getElementById('act-phone').textContent  = e.Telefone || 'Sem telefone';
+  document.getElementById('act-name').value        = e.Cliente || '';
+  document.getElementById('act-phone').value       = e.Telefone || '';
   const dataPedidoEl = document.getElementById('act-data-pedido');
   if (dataPedidoEl) dataPedidoEl.value = e.DataPedido || '';
 
@@ -2438,7 +2438,9 @@ async function saveAction() {
       if (total) e.ValorProp = total;   // valor enviado acompanha o total dos serviços
     }
   }
-  e.Obs = packSlots(newObs, slotsForPack);
+  e.Cliente  = document.getElementById('act-name').value.trim() || e.Cliente || '';
+  e.Telefone = document.getElementById('act-phone').value.trim();
+  e.Obs      = packSlots(newObs, slotsForPack);
 
   const dpEl = document.getElementById('act-data-pedido');
   if (dpEl && dpEl.value) e.DataPedido = dpEl.value;
@@ -2473,6 +2475,8 @@ async function saveAction() {
   toast(revisado ? 'Pedido revisado e salvo' : 'Alterações salvas');
 
   const fields = {
+    Cliente:       e.Cliente,
+    Telefone:      e.Telefone,
     Status:        e.Status,
     DataPedido:    e.DataPedido,
     DataEnvio:     e.DataEnvio,

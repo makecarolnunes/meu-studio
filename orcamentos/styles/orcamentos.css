@@ -642,7 +642,8 @@
     }
     .act-summary-top { display: flex; align-items: center; gap: 11px; }
     .act-summary-id { flex: 1; min-width: 0; }
-    .act-summary-id .action-name { font-size: 1.08rem; font-weight: 800; line-height: 1.15; }
+    .act-summary-id .form-input { padding: 8px 9px; font-size: 1rem; }
+    .act-summary-id #act-name { font-weight: 700; margin-bottom: 6px; }
     .act-pill {
       flex-shrink: 0; align-self: flex-start;
       padding: 4px 11px; border-radius: 9999px;
@@ -1264,18 +1265,18 @@
     #revisar-aviso:empty { display: none; }
     #revisar-aviso { padding: 10px 14px 0; }
     .revisar-aviso {
-      width: 100%; display: flex; align-items: center; gap: 10px;
-      padding: 11px 13px; border-radius: 12px;
-      background: var(--orange-l); border: 1px solid #f6cfa8; color: #8a3b00;
-      font-family: inherit; font-size: .84rem; text-align: left; cursor: pointer;
+      width: 100%; display: flex; align-items: center; gap: 12px;
+      padding: 14px; border-radius: 12px;
+      background: #fff0dd; border: 1px solid #d37324; color: #793300;
+      font-family: inherit; font-size: 1rem; text-align: left; cursor: pointer;
     }
     .revisar-aviso-n {
-      min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px;
-      background: var(--orange); color: #fff; font-weight: 700; font-size: .8rem;
+      min-width: 36px; height: 36px; padding: 0 8px; border-radius: 18px;
+      background: #9b4509; color: #fff; font-weight: 800; font-size: 1.08rem;
       display: flex; align-items: center; justify-content: center;
     }
-    .revisar-aviso-txt { flex: 1; font-weight: 600; }
-    .revisar-aviso-ver { font-weight: 700; text-decoration: underline; }
+    .revisar-aviso-txt { flex: 1; font-weight: 800; }
+    .revisar-aviso-ver { font-size: .8rem; font-weight: 700; text-decoration: underline; }
 
     /* Faixa no painel do orçamento */
     .act-revisar {
