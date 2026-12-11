@@ -301,7 +301,7 @@
 <div class="panel" id="panel-colar">
   <div class="panel-handle"></div>
   <div class="panel-title">Colar do WhatsApp</div>
-  <div class="panel-sub">Cole a conversa ou anexe um print. O sistema preenche o orçamento.</div>
+  <div class="panel-sub">Guarde a mensagem para revisar depois ou leia a conversa para preencher o orçamento.</div>
   <div class="panel-body">
     <div id="colar-entrada">
       <textarea class="form-input colar-txt" id="colar-txt" rows="7" placeholder="Cole aqui a mensagem da cliente. Pode colar várias conversas de uma vez."></textarea>
@@ -312,7 +312,8 @@
         </label>
       </div>
       <div class="colar-prints" id="colar-prints"></div>
-      <button class="btn-primary" id="colar-ler-btn" onclick="colarLer()">Ler pedido</button>
+      <button class="btn-primary" id="colar-guardar-btn" onclick="colarGuardarTexto()">Guardar texto em A revisar</button>
+      <button class="btn-outline" id="colar-ler-btn" onclick="colarLer()">Ler e preencher agora</button>
     </div>
     <div id="colar-resultado"></div>
     <a class="colar-link" href="./atalho-iphone.html">Como mandar direto do WhatsApp no iPhone</a>
@@ -788,7 +789,7 @@
 
 <!-- ── Módulo Orçamentos ── -->
 <script src="./scripts/orcamentos.js?v=20261211-local-atendimento"></script>
-<script src="./scripts/colar-whatsapp.js?v=20261118b"></script>
+<script src="./scripts/colar-whatsapp.js?v=20261211-captura"></script>
 
 <!-- ── Sidebar (último, depende do DOM pronto) ── -->
 <script src="../shared/js/global-search.js"></script>

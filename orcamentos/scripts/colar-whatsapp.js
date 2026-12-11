@@ -24,6 +24,7 @@ let colarImgs     = [];     // prints anexados: [{ b64, tipo, nome }]
 let colarPedidos  = [];     // pedidos lidos; p._salvo = status gravado
 let colarEditIdx  = null;   // pedido aberto no "Novo orçamento" via Editar
 let colarLendo    = false;
+let colarCapturaPendente = null;
 
 // ── Abrir / fechar ─────────────────────────────────────────
 function openColar() {
@@ -333,20 +334,58 @@ async function colarLer(opts) {
     renderColar('Não consegui ler: ' + (err.message || err), texto);
   } finally {
     colarLendo = false;
-    if (btn) { btn.disabled = false; btn.textContent = 'Ler pedido'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Ler e preencher agora'; }
   }
 }
 
-// Sem IA (erro, sem internet): guarda o texto cru como A revisar, para não
-// perder o pedido. A Carol completa os campos depois.
+// Guarda a mensagem original para conferência, sem precisar da IA.
 async function colarGuardarTexto() {
-  const texto = (document.getElementById('colar-txt').value || '').trim();
-  if (!texto) return;
-  await gravarPedidos([{ observacoes: '', mensagem_original: texto }], STATUS_REVISAR);
-  document.getElementById('colar-txt').value = '';
-  colarPedidos = [];
-  renderColar();
-  toast('Texto guardado em A revisar');
+  const campo = document.getElementById('colar-txt');
+  const texto = campo.value.trim();
+  if (colarLendo) return false;
+  if (!texto) {
+    toast('Cole a mensagem da cliente para guardar');
+    campo.focus();
+    return false;
+  }
+  const h = colarHash(texto);
+  const ultimo = safeJSON(localStorage.getItem(COLAR_LS_ULT), null);
+  if (ultimo && ultimo.h === h && Date.now() - ultimo.t < 10 * 60 * 1000) {
+    toast('Esse pedido já foi salvo para revisar');
+    return false;
+  }
+
+  // Reutiliza o ID se a conexão cair durante a gravação e a usuária tentar de novo.
+  if (!colarCapturaPendente || colarCapturaPendente.texto !== texto) {
+    colarCapturaPendente = { texto, entry: pedidoParaEntry({ mensagem_original: texto }, STATUS_REVISAR) };
+  }
+  const { entry } = colarCapturaPendente;
+  const btn = document.getElementById('colar-guardar-btn');
+  colarLendo = true;
+  btn.disabled = true;
+  try {
+    const resultado = await postEntry({ action: 'save', entry });
+    if (!resultado.ok) {
+      toast('Não consegui guardar agora. O texto continua aqui para tentar de novo.');
+      return false;
+    }
+    colarCapturaPendente = null;
+    if (!entries.some(e => String(e.ID) === entry.ID)) entries.unshift(entry);
+    cacheEntries();
+    localStorage.setItem(COLAR_LS_ULT, JSON.stringify({ h, t: Date.now() }));
+    if (campo.value.trim() === texto && !colarImgs.length) {
+      campo.value = '';
+      colarPedidos = [];
+      renderColar();
+      closePanel('panel-colar');
+    }
+    setF('revisar');
+    toast('Mensagem guardada em A revisar');
+    return true;
+  } finally {
+    colarLendo = false;
+    btn.disabled = false;
+  }
 }
 
 // ── Ações dos cards ────────────────────────────────────────
@@ -481,8 +520,7 @@ function renderColar(erro, textoOriginal) {
   if (erro) {
     if (textoOriginal) document.getElementById('colar-txt').value = textoOriginal;
     entrada.style.display = '';
-    box.innerHTML = '<div class="colar-erro">' + esc(erro) + '</div>' +
-      (textoOriginal ? '<button class="btn-outline" onclick="colarGuardarTexto()">Guardar só o texto em A revisar</button>' : '');
+    box.innerHTML = '<div class="colar-erro">' + esc(erro) + '</div>';
     return;
   }
 
@@ -517,15 +555,15 @@ function colarHash(s) {
 async function colarFromUrl() {
   const q = new URLSearchParams(location.search);
   const texto = (q.get('colar') || '').trim();
-  if (!texto) return;
-  const acao = q.get('acao') === 'revisar' ? 'revisar' : 'conferir';
+  if (!texto && q.get('capturar') !== '1') return;
+  const acao = q.get('acao');
   // Limpa a URL antes de tudo: um refresh não pode gravar o pedido de novo
   history.replaceState(null, '', location.pathname);
 
   // O mesmo texto compartilhado duas vezes em poucos minutos não duplica
   const h = colarHash(texto);
   const ult = safeJSON(localStorage.getItem(COLAR_LS_ULT), null);
-  if (acao === 'revisar' && ult && ult.h === h && Date.now() - ult.t < 10 * 60 * 1000) {
+  if ((acao === 'revisar' || acao === 'guardar') && ult && ult.h === h && Date.now() - ult.t < 10 * 60 * 1000) {
     setF('revisar');
     toast('Esse pedido já foi salvo para revisar');
     return;
@@ -535,6 +573,11 @@ async function colarFromUrl() {
   colarImgs = [];
   openColar();
   document.getElementById('colar-txt').value = texto;
+  if (!texto) return;
+  if (acao === 'guardar') {
+    await colarGuardarTexto();
+    return;
+  }
   await colarLer({ autoRevisar: acao === 'revisar' });
   if (acao === 'revisar' && colarPedidos.length && colarPedidos.every(p => p._salvo)) {
     localStorage.setItem(COLAR_LS_ULT, JSON.stringify({ h, t: Date.now() }));

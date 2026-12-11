@@ -77,7 +77,7 @@
     <div class="nota">
       <b>Como usar:</b> no WhatsApp, toque e segure a mensagem › <b>Mais…</b> › marque as mensagens do pedido › botão <b>Compartilhar</b> › <b>Meu Studio</b>.
       Se o Meu Studio não aparecer na lista, use <b>Copiar</b> e toque no atalho na tela de início ou no widget.<br><br>
-      <b>Revisar depois</b> salva sozinho e mostra “salvo para revisar”. <b>Conferir agora</b> mostra o que foi lido, com os botões Salvar, A revisar e Editar.<br><br>
+      <b>Revisar depois</b> guarda a mensagem original em <b>A revisar</b>, sem precisar preencher nada. <b>Conferir agora</b> mostra o que foi lido, com os botões Salvar, A revisar e Editar.<br><br>
       O atalho abre o Meu Studio no <b>Safari</b>. Deixe o login feito lá com <b>Lembrar</b> marcado (dura 30 dias).
     </div>
   </div>
@@ -123,7 +123,7 @@
     var env = window.ENV || {};
     var pagina = location.origin + location.pathname.replace(/atalho-iphone\.html$/, 'orcamentos_novo.html');
     var set = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
-    set('url-revisar',  pagina + '?acao=revisar&colar=');
+    set('url-revisar',  pagina + '?acao=guardar&colar=');
     set('url-conferir', pagina + '?acao=conferir&colar=');
     set('url-consulta', (env.SUPABASE_URL || '') + '/rest/v1/orcamentos?status=eq.A%20revisar&select=cliente');
     set('anon-key',     env.SUPABASE_ANON || '');
