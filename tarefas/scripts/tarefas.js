@@ -35,11 +35,11 @@ var IS_TOUCH = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
 
 // ── AUTH ──────────────────────────────────────────────────────
 function checkAuth() {
-  var s = localStorage.getItem('mk_session');
+  var s = localStorage.getItem('mk_auth_v2');
   if (s) {
     try { if (Date.now() < JSON.parse(s).expires) return true; } catch(e) {}
   }
-  localStorage.removeItem('mk_session');
+  localStorage.removeItem('mk_auth_v2');
   window.location.href = '../';
   return false;
 }

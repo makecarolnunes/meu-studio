@@ -226,7 +226,7 @@
 
   function _html() {
     var sess = null;
-    try { sess = JSON.parse(localStorage.getItem('mk_session') || 'null'); } catch (e) {}
+    try { sess = JSON.parse(localStorage.getItem('mk_auth_v2') || 'null'); } catch (e) {}
     var uname = (sess && sess.usuario) ? sess.usuario : 'carol';
 
     var homeItem = _link({ id: 'hub', label: 'Início', path: '', icon: IC.home });
@@ -299,13 +299,16 @@
   function _open()  { _setOpen(true); }
   function _close() { _setOpen(false); }
 
-  window.mkSidebarLogout = function () {
+  window.mkSidebarLogout = async function () {
     _close();
     if (typeof window.doLogout === 'function') {
       window.doLogout();
     } else {
-      localStorage.removeItem('mk_session');
-      window.location.href = BASE;
+      try { await window.DB?.auth?.logout(); }
+      finally {
+        localStorage.removeItem('mk_auth_v2');
+        window.location.href = BASE;
+      }
     }
   };
 

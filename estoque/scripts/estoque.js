@@ -17,14 +17,14 @@ var editId    = null;
 
 // ── AUTH ──────────────────────────────────────────────────────
 function checkAuth() {
-  var s = localStorage.getItem('mk_session');
+  var s = localStorage.getItem('mk_auth_v2');
   if (s) {
     try {
       var sess = JSON.parse(s);
       if (Date.now() < sess.expires) return true;
     } catch(e) {}
   }
-  localStorage.removeItem('mk_session');
+  localStorage.removeItem('mk_auth_v2');
   window.location.href = '../';
   return false;
 }

@@ -20,14 +20,11 @@
       <div class="login-logo-title">Meu Studio</div>
       <div class="login-logo-sub">@makecarolnunes · entre para continuar</div>
     </div>
-    <input class="login-field" type="text"     id="login-user" placeholder="Usuário" autocomplete="username">
-    <input class="login-field" type="password" id="login-pass" placeholder="Senha"   autocomplete="current-password"
-           onkeydown="if(event.key==='Enter') doLogin()">
-    <label class="login-remember">
-      <input type="checkbox" id="login-remember"> Lembrar por 30 dias
-    </label>
-    <button class="login-btn" id="login-btn" onclick="doLogin()">Entrar</button>
-    <div class="login-err" id="login-err"></div>
+    <form onsubmit="doLogin(); return false;">
+      <input class="login-field" type="email" id="login-user" aria-label="E-mail" placeholder="Seu e-mail" autocomplete="email" required>
+      <button class="login-btn" id="login-btn" type="submit">Enviar link de acesso</button>
+    </form>
+    <div class="login-err" id="login-err" role="status"></div>
   </div>
 </div>
 
@@ -132,11 +129,11 @@
 <!-- ── Dependências externas + infra compartilhada ── -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="config.js"></script>
-<script src="shared/js/db.js"></script>
-<script src="shared/js/alerts.js?v=20261122"></script>
+<script src="shared/js/db.js?v=20261210-auth"></script>
+<script src="shared/js/alerts.js?v=20261210-auth"></script>
 
 <!-- ── Início ── -->
-<script src="hub-assets/scripts/hub.js?v=20261103"></script>
-<script src="shared/js/sidebar.js?v=20261116"></script>
+<script src="hub-assets/scripts/hub.js?v=20261210-auth"></script>
+<script src="shared/js/sidebar.js?v=20261210-auth"></script>
 </body>
 </html>

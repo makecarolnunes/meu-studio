@@ -1,0 +1,41 @@
+name: Testes do Meu Studio
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  fluxo:
+    name: Meu dinheiro e autenticação
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Conferir cópias e autenticação
+        run: |
+          cmp hub.html index.html
+          cmp financeiro/index.html financeiro/entradas.html
+          node scripts/testar-auth.cjs
+      - name: Testar regras financeiras
+        run: |
+          node fluxo/tests/cenarios.js
+          node fluxo/tests/orcamento.js
+          node fluxo/tests/distribuir.js
+          node fluxo/tests/previsao.js
+          node fluxo/tests/assistente.js
+      - name: Testar interface com banco simulado
+        run: |
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          log="$RUNNER_TEMP/meu-studio-navegador.log"
+          if node fluxo/tests/navegador.js "$RUNNER_TEMP/meu-studio-telas" > "$log" 2>&1; then
+            cat "$log"
+          elif grep -q "ENOENT.*DevToolsActivePort" "$log"; then
+            cat "$log"
+            node fluxo/tests/navegador.js "$RUNNER_TEMP/meu-studio-telas"
+          else
+            cat "$log"
+            exit 1
+          fi

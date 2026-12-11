@@ -7,10 +7,10 @@
   /* Auth guard — redireciona ao hub se não houver sessão válida */
   (function(){
     try {
-      var s = JSON.parse(localStorage.getItem('mk_session') || 'null');
+      var s = JSON.parse(localStorage.getItem('mk_auth_v2') || 'null');
       if (s && s.expires && Date.now() < s.expires) return;
     } catch(e) {}
-    localStorage.removeItem('mk_session');
+    localStorage.removeItem('mk_auth_v2');
     window.location.href = '../';
   })();
   </script>

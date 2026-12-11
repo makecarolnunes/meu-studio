@@ -386,9 +386,9 @@ ul.cl li::before{content:'—';position:absolute;left:0;color:var(--terra);}
 <script>
 (function() {
   try {
-    var s = JSON.parse(localStorage.getItem('mk_session') || 'null');
+    var s = JSON.parse(localStorage.getItem('mk_auth_v2') || 'null');
     if (!s || !s.expires || new Date().toISOString() > s.expires) {
-      localStorage.removeItem('mk_session');
+      localStorage.removeItem('mk_auth_v2');
       window.location.href = '../';
     }
   } catch(e) { window.location.href = '../'; }
@@ -2816,6 +2816,6 @@ buildSidebar('brand');
 renderIdeas('all');
 </script>
 <!-- Menu lateral global (Meu Studio) -->
-<script src="../shared/js/sidebar.js"></script>
+<script src="../shared/js/sidebar.js?v=20261210-auth"></script>
 </body>
 </html>

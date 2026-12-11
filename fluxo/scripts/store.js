@@ -16,7 +16,7 @@ const ST = {
   entries: [], saidas: [], entradasPF: [], saidasPF: [],
   cfg: null,
   revisoes: [],           // histórico da revisão da semana (configuracoes.fluxo_revisoes, mais nova primeiro)
-  pfLiberado: false,      // PF tem login próprio (mk_session_pessoal)
+  pfLiberado: false,      // PF tem login próprio (mk_auth_v2_pessoal)
   usuario: '',
   migracaoOk: null,       // false = tabelas fin_* ainda não existem
   erroCarga: '',

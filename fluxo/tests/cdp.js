@@ -14,11 +14,11 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 // real=true: Supabase de verdade, mas o navegador BLOQUEIA toda escrita (só GET passa)
 function paginaFluxo(real) {
   let h = fs.readFileSync(path.join(RAIZ, 'fluxo', 'index.html'), 'utf8');
-  if (real) return h.replace('<script src="https://cdn.jsdelivr', `<script>localStorage.setItem('mk_session', JSON.stringify({ expires: Date.now() + 36e5, usuario: 'teste', nivel: 'admin' }));</script>
+  if (real) return h.replace('<script src="https://cdn.jsdelivr', `<script>localStorage.setItem('mk_auth_v2', JSON.stringify({ expires: Date.now() + 36e5, usuario: 'teste', nivel: 'admin' }));</script>
 <script src="https://cdn.jsdelivr`);
   const semente = `<script>
     localStorage.clear();
-    localStorage.setItem('mk_session', JSON.stringify({ expires: Date.now() + 36e5, usuario: 'teste', nivel: 'admin' }));
+    localStorage.setItem('mk_auth_v2', JSON.stringify({ expires: Date.now() + 36e5, usuario: 'teste', nivel: 'admin' }));
   </script><script src="/fluxo/tests/fake-db.js"></script>`;
   h = h.replace(/<script src="https:\/\/cdn\.jsdelivr[^"]*"><\/script>\s*/, '')
        .replace(/<script src="\.\.\/config\.js[^"]*"><\/script>\s*/, '')

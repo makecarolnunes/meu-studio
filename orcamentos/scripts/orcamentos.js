@@ -3726,7 +3726,7 @@ function hasComprovante(e) {
 
 function verComprovanteItem(link) {
   if (!link) return;
-  window.open(link, '_blank');
+  window.mkOpenAttachment(link);
 }
 
 async function removeComprovanteItem(entryId, compId) {
