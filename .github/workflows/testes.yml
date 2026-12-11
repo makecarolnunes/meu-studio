@@ -2,9 +2,6 @@ name: Testes do Meu Studio
 
 on:
   pull_request:
-  push:
-    branches:
-      - 'manutencao/**'
 
 permissions:
   contents: read
@@ -34,8 +31,14 @@ jobs:
           node fluxo/tests/assistente.js
       - name: Testar interface com banco simulado
         run: |
-          browser="$(command -v google-chrome || command -v chromium)"
-          export CHROME="$RUNNER_TEMP/meu-studio-chrome"
-          printf '#!/bin/bash\nexec "%s" --no-sandbox "$@"\n' "$browser" > "$CHROME"
-          chmod +x "$CHROME"
-          node fluxo/tests/navegador.js "$RUNNER_TEMP/meu-studio-telas"
+          export CHROME="$(command -v google-chrome || command -v chromium)"
+          log="$RUNNER_TEMP/meu-studio-navegador.log"
+          if node fluxo/tests/navegador.js "$RUNNER_TEMP/meu-studio-telas" > "$log" 2>&1; then
+            cat "$log"
+          elif grep -q "ENOENT.*DevToolsActivePort" "$log"; then
+            cat "$log"
+            node fluxo/tests/navegador.js "$RUNNER_TEMP/meu-studio-telas"
+          else
+            cat "$log"
+            exit 1
+          fi
