@@ -75,9 +75,9 @@ const titulo = t => console.log('\n■ ' + t);
     check('PF/PJ à esquerda, sem encostar no mês, com nome, botão ≥ 40px, tudo cabe na tela', pfpj.esq && pfpj.alt >= 40 && pfpj.dentro && pfpj.nome, JSON.stringify(pfpj));
     await b.foto(path.join(SAIDA, 'celular-hoje.png'));
     await b.foto(path.join(SAIDA, 'celular-hoje-inteira.png'), true);
-    check('barra inferior: Hoje · Distribuir · Gastos · Reservas · Orçamento', (await b.js(`[...document.querySelectorAll('#tabs button')].map(x => x.dataset.tab).join(',')`)) === 'inicio,distribuir,gastos,reservas,orcamento');
+    check('barra inferior: Hoje · Distribuir · Gastos · Reservas · Plano do mês', (await b.js(`[...document.querySelectorAll('#tabs button')].map(x => x.dataset.tab).join(',')`)) === 'inicio,distribuir,gastos,reservas,plano');
     check('⋯ no topo, dentro da tela', await b.js(`(() => { const e = document.getElementById('bt-mais'), r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.right <= innerWidth && r.top < 80 && r.height >= 32; })()`));
-    for (const [id, nome] of [['distribuir', 'Distribuir'], ['gastos', 'Gastos'], ['reservas', 'Reservas'], ['orcamento', 'Orçamento'], ['inicio', 'Hoje']]) {
+    for (const [id, nome] of [['distribuir', 'Distribuir'], ['gastos', 'Gastos'], ['reservas', 'Reservas'], ['plano', 'Plano do mês'], ['inicio', 'Hoje']]) {
       const r = await tocar(`#tabs button[data-tab="${id}"]`, true);
       check(`toque em "${nome}"`, r.ok, r.motivo);
       await telaOk(nome, true, id);
@@ -153,9 +153,16 @@ const titulo = t => console.log('\n■ ' + t);
     // Plano: as 4 partes na ordem das perguntas, e o botão de cada linha registra
     for (const e of ['PF', 'PJ']) {
       await b.js(`UI.ent='${e}';UI.mes=FX.mesDe(stHoje());go('plano')`); await espera(120);
-      check(`plano ${e}: quanto tenho → fecha o mês → pró-labore → para onde vai`, await b.js(`(() => { const o = ['.q-tenho', '.q-fecha', '.q-cam', '.q-itens'].map(s => document.querySelector(s));
-        return o.every(Boolean) && o[0].compareDocumentPosition(o[1]) & 4 && o[1].compareDocumentPosition(o[2]) & 4; })()`));
+      check(`plano ${e}: saldo → projeção → destinos → entradas`, await b.js(`(() => { const o = ['.q-tenho', '.q-fecha', '.q-cam', '.q-entradas', '.q-itens'].map(s => document.querySelector(s));
+        return o.every((el, i) => el && (!i || (o[i - 1].compareDocumentPosition(el) & 4))); })()`));
       check(`plano ${e}: sem rolagem horizontal`, await semOverflow());
+      await b.js(`window.scrollTo(0, 0); document.querySelectorAll('.toast').forEach(el => el.classList.remove('on'))`);
+      await b.foto(path.join(SAIDA, `celular-plano-${e.toLowerCase()}.png`));
+      r = await tocar('.q-banco summary', true);
+      check(`plano ${e}: abre a conferência do saldo`, r.ok && await visivel('.q-banco[open] .q-banco-linha .btn'));
+      r = await tocar('.q-banco .q-banco-linha .btn', true);
+      check(`plano ${e}: compara o saldo com o banco`, r.ok && await visivel('#cc-saldo') && (await b.js(`document.querySelector('#cc-cmp').textContent`)).includes('Saldo calculado pelo sistema'));
+      await b.js('fecharModal(); document.querySelector(".q-banco").open = false');
       const temBtn = await b.js(`!!document.querySelector('.q-ev .q-r .btn')`);
       if (temBtn) {
         await tocar('.q-ev .q-r .btn', true); await espera(120);
@@ -163,6 +170,21 @@ const titulo = t => console.log('\n■ ' + t);
         await b.js('fecharModal()');
       }
     }
+    check('diferença bancária mostra os dois saldos na data da conferência', await b.js(`(() => {
+      const conta = painel().quadro.principal;
+      const ctx = stCtx(UI.mes);
+      const saldo = FX.saldoConta(conta, ctx.movs, ctx.hoje, ctx.cfg).saldo;
+      ST.conciliacoes.push({ contaId: conta.id, data: ctx.hoje, saldoBanco: saldo + 45 });
+      try {
+        render();
+        const texto = document.querySelector('.q-banco-linha').textContent;
+        return texto.includes('Diferença de ' + brl(45, true)) &&
+          texto.includes('Banco ' + brl(saldo + 45)) && texto.includes('Sistema ' + brl(saldo));
+      } finally {
+        ST.conciliacoes.pop();
+        render();
+      }
+    })()`));
     await b.foto(path.join(SAIDA, 'celular-plano.png'));
     // Editar gasto: escolher Sazonais traz as categorias dela primeiro; escolher a categoria ajusta a caixinha
     check('editar gasto: caixinha ↔ categoria', await b.js(`(() => { UI.ent = 'PF';
@@ -190,7 +212,7 @@ const titulo = t => console.log('\n■ ' + t);
     check('Mais sem as telas antigas (Caixinhas, Análises)', await b.js(`!/Caixinhas|Análises/.test(document.querySelector('#view .card.lista').innerText)`));
     await b.foto(path.join(SAIDA, 'celular-mais.png'), true);
     await b.foto(path.join(SAIDA, 'celular-conciliar.png'), true);
-    for (const [k, alvo] of [[1, 'revisao'], [2, 'previsao'], [3, 'calendario'], [4, 'plano'], [5, 'movs'], [6, 'conciliar'], [7, 'dividas'], [8, 'plano']]) {
+    for (const [k, alvo] of [[1, 'revisao'], [2, 'previsao'], [3, 'calendario'], [4, 'plano'], [5, 'movs'], [6, 'conciliar'], [7, 'dividas'], [8, 'plano'], [9, 'orcamento']]) {
       await tocar('#bt-mais', true);
       r = await tocar(`#view .card.lista .aj:nth-child(${k})`, true);
       check(`Mais › item ${k} por toque`, r.ok, r.motivo);
@@ -365,7 +387,7 @@ const titulo = t => console.log('\n■ ' + t);
     check('Distribuir no computador: destinos já abertos', await b.js(`[...document.querySelectorAll('details.dest')].every(d => d.open)`));
     await b.js(`go('inicio')`);
     const ids = await b.js(`[...document.querySelectorAll('#lateral .lat-nav button[data-tab]')].map(x => x.dataset.tab)`);
-    check('menu lateral tem todas as seções', ids.join(',') === 'inicio,revisao,distribuir,gastos,reservas,orcamento,previsao,calendario,plano,movs,conciliar,dividas,ajustes', ids.join(','));
+    check('menu lateral tem todas as seções', ids.join(',') === 'plano,inicio,revisao,distribuir,gastos,reservas,orcamento,previsao,calendario,movs,conciliar,dividas,ajustes', ids.join(','));
     check('⋯ do topo escondido no computador', !(await visivel('#bt-mais')));
     for (const id of ids) {
       r = await tocar(`#lateral button[data-tab="${id}"]`, false);

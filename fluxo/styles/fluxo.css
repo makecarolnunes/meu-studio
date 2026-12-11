@@ -732,3 +732,21 @@ details.hj + .hj-li, .hj-li + details.hj, .hj-li + .hj-li { border-top: 1px soli
 
 /* ⋯ do topo (celular): marcado quando a tela aberta é do Mais */
 .ico-mais.on { background: var(--surface-2); color: var(--text); }
+
+/* Plano do mês */
+.q-grade { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
+.q-grade > .card { margin-bottom: 0; }
+.q-tenho h3 { margin-bottom: 0; }
+.q-banco { border-top: 1px solid var(--border); margin-top: 12px; }
+.q-banco summary, .q-detalhes summary { cursor: pointer; min-height: 44px; padding: 12px 0; font-size: .88rem; font-weight: 650; }
+.q-detalhes summary b { float: right; margin-left: 8px; }
+.q-banco-linha { border-top: 1px solid var(--border); padding: 10px 0; display: flex; gap: 8px; justify-content: space-between; align-items: center; font-size: .84rem; }
+.q-banco-linha small { display: block; color: var(--text-muted); margin-top: 3px; }
+.q-banco-linha .btn { flex-shrink: 0; }
+.q-grade .q-t, .q-grade .q-s { white-space: normal; overflow-wrap: anywhere; }
+.q-origem { color: var(--text-muted); font-size: .74rem; margin-top: 4px; }
+.q-entradas .card:last-child { margin-bottom: 0; }
+.q-grade .q-itens { grid-column: 1 / -1; }
+@media (min-width: 960px) {
+  .q-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

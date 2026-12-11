@@ -483,8 +483,8 @@ const FX = (function () {
     for (let k = out.length - 1; k >= 0; k--) if (out[k].tipo === 'aporte' && out[k].valor <= EPS) out.splice(k, 1);
     if (entidade === 'PJ') {
       const ligadas = new Set(todos.map(i => i.id));
-      movs.filter(m => m.tabela === 'saidas' && !m.realizado && mesDe(m.data) === mes && m.data >= hoje && !(m.planoItemId && ligadas.has(m.planoItemId)))
-        .forEach(m => out.push({ data: m.data, venc: m.data, valor: m.valor, tipo: 'previsto', mov: m, titulo: m.descricao || m.categoria || 'Saída prevista' }));
+      movs.filter(m => m.tabela === 'saidas' && !m.realizado && mesDe(m.data) === mes && !(m.planoItemId && ligadas.has(m.planoItemId)))
+        .forEach(m => out.push({ data: quando(m.data), venc: m.data, valor: m.valor, tipo: 'previsto', mov: m, titulo: m.descricao || m.categoria || 'Saída prevista' }));
     }
     return out;
   }
@@ -516,7 +516,7 @@ const FX = (function () {
     const ev = entra.map(e => Object.assign({}, e, { lado: 'entra' })).concat(sai.map(e => Object.assign({}, e, { lado: 'sai' })))
       .sort((a, b) => a.data.localeCompare(b.data) || (a.lado === b.lado ? 0 : a.lado === 'entra' ? -1 : 1) || String(a.venc).localeCompare(String(b.venc))
         || prioridade(a.tipo) - prioridade(b.tipo));
-    let s = r2(inicio), caixa = r2(inicio), min = r2(inicio), primeiraFalta = null;
+    let s = r2(inicio), caixa = r2(inicio), min = r2(inicio), primeiraFalta = null, dataMinimo = null;
     ev.forEach(e => {
       s = r2(s + (e.lado === 'entra' ? e.valor : -e.valor));
       e.saldoApos = s;
@@ -525,9 +525,9 @@ const FX = (function () {
         e.cobertura = e.valor <= EPS || caixa >= -EPS ? 'agora' : s >= -EPS ? 'depois' : 'falta';   // valor 0 = paga com a caixinha
         if (e.cobertura === 'falta' && !primeiraFalta) primeiraFalta = e.data;
       }
-      if (s < min) min = s;
+      if (s < min) { min = s; dataMinimo = e.data; }
     });
-    return { eventos: ev, inicio: r2(inicio), fim: s, minimo: min, primeiraFalta,
+    return { eventos: ev, inicio: r2(inicio), fim: s, minimo: min, primeiraFalta, dataMinimo,
       entra: somaV(ev.filter(e => e.lado === 'entra')), sai: somaV(ev.filter(e => e.lado === 'sai')) };
   }
 
@@ -600,17 +600,31 @@ const FX = (function () {
     const saiPJ = necessidades('PJ', ctx, todos);
     if (resPJ.faturaACobrir > EPS) saiPJ.push({ data: hoje, venc: hoje, valor: resPJ.faturaACobrir, tipo: 'fatura', titulo: 'Fatura do cartão' });
     const ordem = saiPJ.slice().sort((a, b) => String(a.venc).localeCompare(String(b.venc)) || prioridade(a.tipo) - prioridade(b.tipo));
-    const reparte = total => {
-      const por = {};
-      let r = Math.max(0, total);
-      ordem.forEach(e => { const v = Math.min(r, e.valor); r = r2(r - v); if (e.tipo === 'prolabore') por[e.item.id] = r2((por[e.item.id] || 0) + v); });
-      return por;
-    };
-    const somaObj = o => r2(Object.keys(o).reduce((t, k) => t + o[k], 0));
+    // Cada recebimento financia os próximos destinos na ordem do plano.
+    // Uma parcela pode ser financiada em mais de uma data.
+    const fontes = [{ data: hoje, valor: resPJ.saldoBancario }].concat(entraPJ.slice().sort((a, b) => a.data.localeCompare(b.data)));
+    const porItemHoje = {}, porItemMes = {}, parcelas = {};
+    let destino = 0, restante = ordem[0]?.valor || 0, caixa = 0;
+    fontes.forEach((fonte, indice) => {
+      caixa = r2(caixa + fonte.valor);
+      while (caixa > EPS && destino < ordem.length) {
+        const e = ordem[destino];
+        const valor = r2(Math.min(caixa, restante));
+        if (valor > EPS && e.tipo === 'prolabore') {
+          const id = e.item.id;
+          porItemMes[id] = r2((porItemMes[id] || 0) + valor);
+          if (!indice) porItemHoje[id] = valor;
+          (parcelas[id] ||= []).push({ valor, data: fonte.data > e.data ? fonte.data : e.data });
+        }
+        caixa = r2(caixa - valor);
+        restante = r2(restante - valor);
+        if (restante <= EPS) restante = ordem[++destino]?.valor || 0;
+      }
+    });
+    const somaObj = o => r2(Object.values(o).reduce((total, valor) => total + valor, 0));
     const aReceberPJ = somaV(entraPJ);
-    const porItemHoje = reparte(resPJ.saldoBancario), porItemMes = reparte(resPJ.saldoBancario + aReceberPJ);
     return Object.assign(out, {
-      naContaPJ: resPJ.saldoBancario, aReceberPJ, porItemHoje, porItemMes,
+      naContaPJ: resPJ.saldoBancario, aReceberPJ, porItemHoje, porItemMes, parcelas,
       podeHoje: somaObj(porItemHoje), podeNoMes: somaObj(porItemMes),
       semDinheiro: r2(Math.max(0, falta - somaObj(porItemMes))),
     });
@@ -650,21 +664,40 @@ const FX = (function () {
     const sai = necessidades(entidade, ctx, todos);
     if (res.faturaACobrir > EPS) sai.push({ data: hoje, venc: hoje, valor: res.faturaACobrir, tipo: 'fatura', titulo: 'Fatura do cartão' });
     const entra = entradasPrevistas(entidade, ctx, todos);
-    // PF: pró-labore que a PJ não tem como pagar no mês não conta como entrada
+    // A PF só recebe cada parcela a partir da data em que o PJ pode financiá-la.
     const p = out.ponte;
-    if (entidade === 'PF' && p && p.porItemMes) entra.forEach(e => {
-      if (e.tipo !== 'prolabore') return;
-      const cob = Math.min(e.valor, p.porItemMes[e.item.id] || 0);
-      e.semDinheiro = r2(e.valor - cob);
-      e.valor = r2(cob);
+    let proSemDinheiro = 0;
+    const entradas = entra.flatMap(e => {
+      if (entidade !== 'PF' || e.tipo !== 'prolabore') return [e];
+      let restante = e.valor;
+      const partes = (p?.parcelas?.[e.item.id] || []).flatMap(parcela => {
+        const valor = Math.min(restante, parcela.valor);
+        restante = r2(restante - valor);
+        return valor > EPS ? [{ ...e, data: parcela.data, valor }] : [];
+      });
+      proSemDinheiro = r2(proSemDinheiro + restante);
+      return partes;
     });
-    const L = linhaDoTempo(res.saldoBancario, entra.filter(e => e.valor > EPS), sai);
-    out.proSemDinheiro = entidade === 'PF' ? r2(entra.reduce((t, e) => t + (e.semDinheiro || 0), 0)) : 0;
+    const L = linhaDoTempo(res.saldoBancario, entradas, sai);
+    out.proSemDinheiro = proSemDinheiro;
+    out.clientes = {
+      recebido: somaV(movs.filter(m => m.tabela === 'entries' && m.realizado && mesDe(m.data) === mes && m.data <= hoje)),
+      previstos: entradasPrevistas('PJ', ctx, todos).sort((a, b) => a.venc.localeCompare(b.venc)),
+    };
     const livre = r2(Math.max(0, L.minimo));
+    let aDistribuir = r2(Math.max(0, res.saldoBancario - livre));
+    const destinos = L.eventos.filter(e => e.lado === 'sai').map(e => {
+      const daConta = Math.min(aDistribuir, e.valor);
+      aDistribuir = r2(aDistribuir - daConta);
+      return { ...e, daConta };
+    });
+    const dataFalta = res.saldoBancario < -EPS ? hoje : L.primeiraFalta;
+    const saldoNaPrimeiraFalta = L.eventos.filter(e => e.data === dataFalta).at(-1)?.saldoApos ?? res.saldoBancario;
+    const faltaInicial = r2(-Math.min(saldoNaPrimeiraFalta, dataFalta === hoje ? res.saldoBancario : 0));
     return Object.assign(out, {
-      eventos: L.eventos, entra: L.entra, sai: L.sai, fimMes: L.fim,
+      destinos, eventos: L.eventos, entra: L.entra, sai: L.sai, fimMes: L.fim,
       livre, comprometido: r2(Math.max(0, res.saldoBancario - livre)),
-      falta: L.minimo < -EPS ? { valor: r2(-L.minimo), data: L.primeiraFalta } : null,
+      falta: L.minimo < -EPS ? { valor: r2(-L.minimo), data: dataFalta, valorInicial: faltaInicial, dataMaxima: L.dataMinimo || hoje } : null,
     });
   }
 

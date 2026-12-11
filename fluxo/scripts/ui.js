@@ -47,10 +47,11 @@ const ICO = {
 };
 // Menu (etapa 6, proposta de 02/12/2026): as telas principais + "Mais".
 // Computador: tudo no menu lateral. Celular: 5 botões embaixo (Hoje ·
-// Distribuir · Gastos · Reservas · Orçamento) e o resto no ⋯ do topo.
+// Distribuir · Gastos · Reservas · Plano do mês) e o resto no ⋯ do topo.
 // Fora do menu (continuam funcionando, em Ajustes › Telas antigas):
 // Caixinhas (Reservas substitui) e Análises.
 const NAV = [
+  { id: 'plano', rot: 'Plano do mês', ico: 'plano', grupo: '' },
   { id: 'inicio',    rot: 'Hoje',                 ico: 'casa',    grupo: '' },
   { id: 'revisao',   rot: 'Revisão da semana',    ico: 'rev',     grupo: '' },
   { id: 'distribuir', rot: 'Distribuir',          ico: 'dist',    grupo: '' },
@@ -59,7 +60,6 @@ const NAV = [
   { id: 'orcamento', rot: 'Orçamento',            ico: 'ajuste',  grupo: '' },
   { id: 'previsao',  rot: 'Previsão da PJ',       ico: 'prev',    grupo: 'Mais' },
   { id: 'calendario', rot: 'Calendário',          ico: 'cal',     grupo: 'Mais' },
-  { id: 'plano',     rot: 'Plano do mês',         ico: 'plano',   grupo: 'Mais' },
   { id: 'movs',      rot: 'Movimentos',           ico: 'setas',   grupo: 'Mais' },
   { id: 'conciliar', rot: 'Conferir com o banco', ico: 'banco',   grupo: 'Mais' },
   { id: 'dividas',   rot: 'Dívidas',              ico: 'cartao',  grupo: 'Mais' },
@@ -68,10 +68,10 @@ const NAV = [
 // celular: tela aberta por outra marca o botão "dono" (inclui); o que não tem dono marca o ⋯ do topo
 const NAV_BAIXO = [
   { id: 'inicio', rot: 'Hoje', ico: 'casa', inclui: ['revisao'] },
-  { id: 'distribuir', rot: 'Distribuir', ico: 'dist', inclui: ['plano', 'calendario', 'previsao'] },
+  { id: 'distribuir', rot: 'Distribuir', ico: 'dist', inclui: ['calendario', 'previsao'] },
   { id: 'gastos', rot: 'Gastos', ico: 'gasto', inclui: ['movs'] },
   { id: 'reservas', rot: 'Reservas', ico: 'cofre', inclui: ['caixinhas'] },
-  { id: 'orcamento', rot: 'Orçamento', ico: 'ajuste' },
+  { id: 'plano', rot: 'Plano do mês', ico: 'plano' },
 ];
 
 function renderNav() {

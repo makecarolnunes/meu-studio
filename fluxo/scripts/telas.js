@@ -106,14 +106,20 @@ function hojeOutroMes(P) {
     <button class="btn sec" onclick="go('distribuir')">Distribuir ${nomeMes(UI.mes).split(' ')[0].toLowerCase()}</button>${linkOutraEnt()}`;
 }
 
-// Conferido com o banco? (Plano e Hoje)
+function conferenciaConta(conta, ctx) {
+  const ult = ST.conciliacoes.filter(x => x.contaId === conta.id && x.data <= ctx.hoje)
+    .sort((a, b) => b.data.localeCompare(a.data) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  const saldoNaData = ult ? FX.saldoConta(conta, ctx.movs, ult.data, ctx.cfg).saldo : null;
+  const dif = ult ? FX.r2(ult.saldoBanco - saldoNaData) : 0;
+  return { ult, dif, saldoNaData };
+}
+
+// Conferido com o banco? (Hoje)
 function tagConferido(Q) {
   const pc = Q.principal;
   if (!pc) return '';
-  const ult = ST.conciliacoes.filter(x => x.contaId === pc.id)
-    .sort((a, b) => b.data.localeCompare(a.data) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
-  const quando = ult && ult.data > (Q.conferidoEm || '') ? ult.data : Q.conferidoEm;
-  const dif = ult && ult.data === quando && ult.tipo === 'conferencia' ? Number(ult.diferenca) || 0 : 0;
+  const { ult, dif } = conferenciaConta(pc, stCtx(UI.mes));
+  const quando = ult?.data || Q.conferidoEm;
   return Q.conferido
     ? `<button class="tag-btn ${Math.abs(dif) > 0.004 ? 'alerta' : ''}" onclick="formConciliar('${pc.id}')">${Math.abs(dif) > 0.004 ? `diferença ${brl(dif)}` : `conferido ${quando === stHoje() ? 'hoje' : dm(quando)}`}</button>`
     : `<button class="tag-btn alerta" onclick="formConciliar('${pc.id}')">conferir com o banco</button>`;
@@ -434,30 +440,32 @@ function telaPlano() {
   const ent = UI.ent;
   const plano = stPlano(UI.mes);
   let h = titulo('Plano do mês', 'Quanto você tem, quanto já tem destino, para onde vai e se o mês fecha.\nUsa o plano e o que foi registrado: funciona antes e depois de importar o extrato.\nCada item só fica ✓ quando você registra o que aconteceu.');
-  if (!plano) {
-    const temAnt = ST.itens.some(i => i.mes === FX.addMes(UI.mes, -1));
-    return h + `<div class="card"><h3>${nomeMes(UI.mes)} sem plano${info('O mês é criado como cópia: alterar depois não muda outros meses nem o que já aconteceu.')}</h3>
-      <button class="btn" onclick="acCriarMes('modelo')">Criar a partir do modelo</button>
-      ${temAnt ? `<button class="btn sec" onclick="acCriarMes('anterior')">Copiar de ${nomeMes(FX.addMes(UI.mes, -1))}</button>` : ''}
-      <button class="lnk" onclick="UI.modelo=true;render()">Ver / editar o modelo</button></div>`;
-  }
   if (pfTravada()) return h + cartaoPFBloqueado();
   if (UI.mes === stHoje().slice(0, 7)) h += segPlano('plano');
+  const criacao = plano ? '' : `<div class="card"><h3>${nomeMes(UI.mes)} sem plano</h3>
+    <button class="btn" onclick="acCriarMes('modelo')">Criar a partir do modelo</button>
+    ${ST.itens.some(i => i.mes === FX.addMes(UI.mes, -1)) ? `<button class="btn sec" onclick="acCriarMes('anterior')">Copiar de ${nomeMes(FX.addMes(UI.mes, -1))}</button>` : ''}
+    <button class="lnk" onclick="UI.modelo=true;render()">Ver / editar o modelo</button></div>`;
+
   const ctx = stCtx(UI.mes);
   const Q = painel().quadro;
   const todos = FX.itensDoMes(ST.itens, UI.mes, ctx.movs, ctx.hoje, ctx.cfg);
   const im = todos.filter(i => i.entidade === ent || (ent === 'PF' && i.tipo === 'prolabore'));
-  const fechado = plano.status === 'fechado';
+  const fechado = plano?.status === 'fechado';
   const avisos = FX.checarPlano(todos.filter(i => i.entidade === ent || i.tipo === 'prolabore'), ST.contas.filter(c => c.entidade === ent));
+  const itens = plano ? cartaoItens(im, fechado, plano, !Q.atual) : criacao;
+  if (Q.atual) {
+    const conferencias = Q.correntes.map(s => ({ ...s, ...conferenciaConta(s.conta, ctx) }));
+    const temDiferenca = conferencias.some(s => Math.abs(s.dif) > 0.004);
+    h += `<div class="q-grade">
+      ${cartaoTenho(Q, conferencias, temDiferenca)}${cartaoFecha(Q, !!plano, temDiferenca)}
+      ${cartaoCaminho(Q)}${cartaoEntradas(Q)}
+      ${itens}
+    </div>`;
+  } else {
+    h += `<div class="cols"><div>${cartaoPlanejado(Q)}${cartaoPonte(Q)}</div><div>${itens}</div></div>`;
+  }
   if (avisos.length) h += `<div class="aviso">${avisos.map(a => esc(a.msg)).join('<br>')}</div>`;
-
-  // Ordem = as perguntas: 1-2 quanto tenho e quanto já tem destino ·
-  // 5 o mês fecha? · ponte PJ→PF · 3-4 para onde vai e o que entra/sai
-  h += Q.atual ? `<div class="cols">
-      <div>${cartaoTenho(Q)}${cartaoFecha(Q)}${cartaoPonte(Q)}</div>
-      <div>${cartaoCaminho(Q)}${cartaoItens(im, fechado, plano)}</div>
-    </div>`
-    : `<div class="cols"><div>${cartaoPlanejado(Q)}${cartaoPonte(Q)}</div><div>${cartaoItens(im, fechado, plano, true)}</div></div>`;
   return h;
 }
 
@@ -465,37 +473,48 @@ function telaPlano() {
 // verde = livre / fecha · azul = vai entrar · vermelho = falta dinheiro.
 
 // 1-2. Quanto tenho hoje e quanto disso já tem destino
-function cartaoTenho(Q) {
-  const pc = Q.principal;
+function cartaoTenho(Q, conferencias, temDiferenca) {
   const pLivre = Q.naConta > 0 ? Math.round(Q.livre / Q.naConta * 100) : 0;
-  const tag = tagConferido(Q);
+  const contas = conferencias.map(s => {
+    const { ult, dif, saldoNaData } = s;
+    const estado = Math.abs(dif) > 0.004 ? `<span class="neg">Diferença de ${brl(dif, true)} em ${dm(ult.data)}</span><br>Banco ${brl(ult.saldoBanco)} · Sistema ${brl(saldoNaData)}`
+      : s.conferido ? `Conferido em ${dm(ult?.data || s.conta.dataSaldoInicial)}` : 'Saldo de abertura pendente';
+    return `<div class="q-banco-linha"><div><b>${esc(s.conta.nome)} · ${brl(s.saldo)}</b><small>${estado}</small></div>
+      <button class="btn mini sec" onclick="formConciliar('${s.conta.id}')">Conferir saldo</button></div>`;
+  }).join('');
   return `<section class="card q-tenho">
-    <div class="row"><span class="eyebrow">Na conta hoje${info('Saldo da conta ' + (pc ? pc.nome : '') + ': último saldo conferido com o banco + o que foi registrado depois.\nToque em "conferido" para comparar com o app do banco e ver a diferença.')}</span>${tag}</div>
+    <div class="row"><h3>Saldo ${Q.entidade} hoje${info('Saldo de abertura mais os movimentos registrados. Confira cada conta com o saldo do app do banco.')}</h3>
+      <span class="sm ${Q.conferido ? 'muted' : 't-alerta'}">${Q.conferido ? 'Registrado' : 'Provisório'}</span></div>
     <div class="hero-v ${Q.naConta < 0 ? 'neg' : ''}">${brl(Q.naConta)}</div>
     ${Q.naConta > 0 ? `<div class="q-bar" role="img" aria-label="Comprometido e livre"><i class="q-comp" style="width:${100 - pLivre}%"></i><i class="q-livre" style="width:${pLivre}%"></i></div>` : ''}
     <div class="q-leg">
-      <span><i class="dot comp"></i>Comprometido${info('Já tem destino neste mês: contas, caixinhas, semanada' + (Q.entidade === 'PJ' ? ' e pró-labore' : '') + ' que vencem antes de entrar mais dinheiro.')}<b>${brl(Q.comprometido)}</b></span>
+      <span><i class="dot comp"></i>Comprometido${info('Parte do saldo que precisa ficar no plano para contas, caixinhas, semanada' + (Q.entidade === 'PJ' ? ' e pró-labore' : '') + '.')}<b>${brl(Q.comprometido)}</b></span>
       <span><i class="dot livre"></i>Livre${info('Pode usar sem faltar para nada do mês, contando o que ainda vai entrar.')}<b class="t-ok">${brl(Q.livre)}</b></span>
     </div>
     <button class="q-cx" onclick="go('reservas')"><span>Guardado nas caixinhas</span>
       <span>${Q.caixinhasNegativas.length ? `<span class="t-erro xs">${Q.caixinhasNegativas.length} negativa${Q.caixinhasNegativas.length > 1 ? 's' : ''}</span> ` : ''}<b>${brl(Q.caixinhas)}</b> ›</span></button>
+    <details class="q-banco">
+      <summary>Conferir com o banco${temDiferenca ? ' · <span class="neg">diferença pendente</span>' : ''}</summary>
+      ${contas || `<button class="btn sec" onclick="go('ajustes')">Configurar contas</button>`}
+      <button class="lnk" onclick="go('conciliar')">Importar extrato ou ver todas as contas</button>
+    </details>
   </section>`;
 }
 
 // 5. O mês fecha? (hoje + entra − sai = fim do mês)
-function cartaoFecha(Q) {
-  const pro = Q.proSemDinheiro > 0.01;
+function cartaoFecha(Q, temPlano, temDiferenca) {
+  const dia = data => dm(data);
   return `<section class="card q-fecha">
     <h3>Até o fim do mês${info('Hoje + o que ainda vai entrar − o que ainda vai sair, pelo plano e pelo que já foi registrado.\nImportar o extrato só deixa os números mais certos.')}</h3>
     <div class="q-conta">
-      <div><span>Na conta hoje</span><b>${brl(Q.naConta)}</b></div>
       <div><span>Vai entrar</span><b class="q-in">${brl(Q.entra, true)}</b></div>
       <div><span>Vai sair</span><b>${brl(-Q.sai, true)}</b></div>
       <div class="tot"><span>Fim do mês</span><b class="${Q.fimMes < 0 ? 'neg' : 't-ok'}">${brl(Q.fimMes)}</b></div>
     </div>
-    ${Q.falta ? `<div class="q-st erro"><span><b>Faltam ${brl(Q.falta.valor)}</b> a partir de ${Q.falta.data === stHoje() ? 'hoje' : dm(Q.falta.data)}</span>${info('Para fechar o plano: receber ou transferir esse valor até essa data, ou reprogramar/dispensar algum item (toque nele na lista).')}</div>`
-      : `<div class="q-st ok">✓ O plano do mês fecha</div>`}
-    ${pro ? `<div class="q-st alerta"><span>${brl(Q.proSemDinheiro)} do pró-labore sem dinheiro na PJ</span>${info('Não entram na conta acima: a PJ não tem esse valor nem com os clientes previstos no mês.')}</div>` : ''}
+    ${Q.falta ? `<div class="q-st erro"><span><b>Faltam ${brl(Q.falta.valorInicial)} ${Q.falta.data === stHoje() ? 'hoje' : 'em ' + dia(Q.falta.data)}</b>${Q.falta.valor > Q.falta.valorInicial ? `<br>A falta chega a ${brl(Q.falta.valor)} ${Q.falta.dataMaxima === stHoje() ? 'hoje' : 'em ' + dia(Q.falta.dataMaxima)}` : ''}</span></div>
+      <button class="lnk sm" onclick="go('revisao')">Ver ajustes do mês</button>`
+      : temPlano && Q.conferido && !temDiferenca ? '<div class="q-st ok">✓ O plano fecha com as entradas previstas</div>'
+      : `<div class="q-st alerta">${temPlano ? 'Confira o saldo para validar a projeção' : 'Crie o plano para avaliar o mês'}</div>`}
   </section>`;
 }
 
@@ -511,7 +530,8 @@ function cartaoPonte(Q) {
     <div class="pg-v"><b>${brl(p.transferido)}</b><span> ${pf ? 'recebido' : 'transferido'} de ${brl(p.previsto)}</span></div>
     ${barra(p.transferido, p.previsto, completo ? 'ok' : 'andamento')}
     ${(p.encerradas || []).filter(i => i._faltou > 0.01).map(i => `<div class="kv sm"><span>${esc(FX.nomeItem(i))} · encerrada${info('Já chegou a data da parcela seguinte: esta fecha com o que foi pago e o que entrar agora conta na parcela atual. Fica anotado o que faltou.')}</span><b class="t-alerta">faltou ${brl(i._faltou)}</b></div>`).join('')}
-    ${detalhe ? `<div class="q-ponte-l">
+    ${Q.atual && !completo && p.naContaPJ == null ? '<div class="q-st alerta">Cadastre a conta PJ para projetar a transferência</div>' : ''}
+    ${Q.atual && detalhe ? `<div class="q-ponte-l">
       <div class="kv"><span>Dá para transferir hoje${info('O que está na conta PJ hoje, depois das contas da PJ que vencem antes (ordem do plano).')}</span><b class="${p.podeHoje > 0.01 ? 't-ok' : ''}">${brl(p.podeHoje)}</b></div>
       <div class="kv"><span>Com os clientes previstos${info('Na PJ hoje: ' + brl(p.naContaPJ) + '\nClientes previstos no mês: ' + brl(p.aReceberPJ) + '\nRepartido na ordem do plano (contas, pró-labore, caixinhas, semanada).')}</span><b>${brl(p.podeNoMes)}</b></div>
       ${p.semDinheiro > 0.01 ? `<div class="kv neg"><span>Sem dinheiro na PJ</span><b>${brl(p.semDinheiro)}</b></div>` : ''}
@@ -523,22 +543,40 @@ function cartaoPonte(Q) {
 // 3-4. Para onde vai o dinheiro: linha do tempo até o fim do mês
 const COB = { agora: ['✓', 'a conta já cobre'], depois: ['◷', 'cobre quando entrar o previsto'], falta: ['!', 'falta dinheiro'] };
 function cartaoCaminho(Q) {
-  const ev = Q.eventos || [];
-  const k = 'q-ev', todos = UI.aberto[k], lim = 6;
-  const vis = todos ? ev : ev.slice(0, lim);
+  const destinos = Q.destinos;
+  const linha = e => linhaEvento(e, true);
   return `<section class="card q-cam">
-    <h3>Para onde vai o dinheiro${info('Tudo o que ainda entra e sai neste mês, na ordem das datas (atrasado conta como hoje).\n✓ a conta já cobre\n◷ cobre quando entrar o previsto\n! falta dinheiro\nNada é marcado como feito sozinho: o botão registra o que aconteceu.')}</h3>
-    ${ev.length ? vis.map(linhaEvento).join('') : `<div class="ok-linha">✓ Nada mais para entrar ou sair em ${nomeMes(UI.mes).split(' ')[0].toLowerCase()}.</div>`}
-    ${ev.length > lim ? `<button class="lnk sm mais-l" onclick="UI.aberto['${k}']=!UI.aberto['${k}'];render()">${todos ? 'Mostrar menos' : `Ver o mês todo · mais ${ev.length - lim}`}</button>` : ''}
+    <h3>Para onde vai o saldo${info('O valor do saldo comprometido é distribuído por ordem de vencimento. Cada destino mostra quanto usa do saldo de hoje e quanto ainda depende de entradas ou ajustes.')}</h3>
+    ${destinos.length ? destinos.slice(0, 3).map(linha).join('') : '<div class="muted sm">Nenhum destino pendente no plano.</div>'}
+    ${destinos.length > 3 ? `<details class="q-detalhes"><summary>Ver todos os destinos (${destinos.length})</summary>${destinos.slice(3).map(linha).join('')}</details>` : ''}
   </section>`;
 }
-function linhaEvento(e) {
+
+function cartaoEntradas(Q) {
+  const { recebido, previstos } = Q.clientes;
+  const total = FX.r2(previstos.reduce((soma, e) => soma + e.valor, 0));
+  const pessoais = Q.eventos.filter(e => e.lado === 'entra');
+  return `<section class="q-entradas">
+    ${cartaoPonte(Q)}
+    ${Q.entidade === 'PF' && pessoais.length ? `<details class="card q-detalhes"><summary>Entradas previstas no pessoal</summary>
+      ${pessoais.map(e => linhaEvento(e)).join('')}</details>` : ''}
+    <div class="card q-clientes">
+      <h3>Recebimentos do PJ</h3>
+      <div class="kv"><span>Recebido no mês</span><b>${brl(recebido)}</b></div>
+      <details class="q-detalhes" ${Q.entidade === 'PJ' ? 'open' : ''}>
+        <summary><span>Previsto de clientes</span><b class="q-in">${brl(total)}</b></summary>
+        ${previstos.map(e => linhaEvento({ ...e, lado: 'entra', data: e.venc })).join('') || '<p class="muted sm">Nenhum recebimento previsto.</p>'}
+      </details>
+    </div>
+  </section>`;
+}
+function linhaEvento(e, mostrarOrigem) {
   const entra = e.lado === 'entra', hoje = stHoje();
   const atras = e.venc && e.venc < hoje ? `venceu ${dm(e.venc)}` : '';
   let sub = '', botao = '', abrir = '';
   const it = e.item;
   if (entra) {
-    sub = e.tipo === 'cliente' ? [e.sub, atras].filter(Boolean).join(' · ') : e.tipo === 'prolabore' ? 'da empresa' : 'receber';
+    sub = e.tipo === 'cliente' ? [e.sub, atras].filter(Boolean).join(' · ') : e.tipo === 'prolabore' ? (e.data > e.venc ? 'Após entrada no PJ · previsto para ' + dm(e.venc) : 'Da empresa') : 'Receber';
     if (e.tipo === 'cliente') botao = `<button class="btn mini sec" onclick="formReceberCliente('${e.mov.id}')">Recebi</button>`;
     else if (it) { botao = `<button class="btn mini sec" onclick="formExecutar('${it.id}')">Recebi</button>`; abrir = `formItem('${it.id}')`; }
   } else {
@@ -556,11 +594,15 @@ function linhaEvento(e) {
     if (e.tipo === 'semanada' || e.tipo === 'caixinha') { botao = `<button class="btn mini sec" onclick="abrirCaixinha('${cx.id}')">Ver</button>`; }
     else if (it) { botao = `<button class="btn mini" onclick="formExecutar('${it.id}')">${ACAO_LABEL[it.tipo] === 'Pagar' && it.tipo === 'prolabore' ? 'Transferir' : ACAO_LABEL[it.tipo]}</button>`; abrir = `formItem('${it.id}')`; }
   }
+  const cobertura = mostrarOrigem && e.valor > FX.EPS
+    ? [e.daConta > FX.EPS ? brl(e.daConta) + ' do saldo de hoje' : '',
+      e.valor - e.daConta > FX.EPS ? brl(FX.r2(e.valor - e.daConta)) + (e.cobertura === 'falta' ? ' a financiar' : ' das próximas entradas') : ''].filter(Boolean).join(' · ')
+    : '';
   if (e.entidade) sub = e.entidade + (sub ? ' · ' + sub : '');   // calendário: PJ + PF juntas
   const c = !entra && COB[e.cobertura];
   return `<div class="q-ev ${entra ? 'ev-in' : 'ev-out cob-' + e.cobertura}${e.tipo === 'simulado' ? ' ev-sim' : ''}">
     <div class="q-d">${e.data === hoje ? 'hoje' : dm(e.data)}</div>
-    <div class="q-m" ${abrir ? `onclick="${abrir}"` : ''}><div class="q-t">${c ? `<span class="q-ic" title="${c[1]}">${c[0]}</span>` : '<span class="q-ic">+</span>'}${esc(e.titulo)}</div><div class="q-s">${esc(sub)}</div></div>
+    <div class="q-m" ${abrir ? `onclick="${abrir}"` : ''}><div class="q-t">${c ? `<span class="q-ic" title="${c[1]}">${c[0]}</span>` : '<span class="q-ic">+</span>'}${esc(e.titulo)}</div><div class="q-s">${esc(sub)}</div>${cobertura ? `<div class="q-origem">${esc(cobertura)}</div>` : ''}</div>
     <div class="q-r"><b class="${!entra && e.valor <= 0.01 ? 'muted' : ''}">${brl(entra ? e.valor : -(e.valor > 0.01 ? e.valor : e.coberto || 0), true)}</b>${botao}</div>
   </div>`;
 }
@@ -1278,10 +1320,10 @@ function telaConciliar() {
 }
 function linhaConta(s, caixinha) {
   const c = s.conta;
-  const ult = ST.conciliacoes.filter(x => x.contaId === c.id).sort((a, b) => b.data.localeCompare(a.data))[0];
+  const { ult, dif } = conferenciaConta(c, stCtx(UI.mes));
   return `<div class="ct conta">
     <div class="it-m"><div class="it-t">${esc(c.nome)}</div>
-      <div class="it-s">${s.conferido ? `<span class="t-ok">✓ conferido</span> ${ult ? 'em ' + dm(ult.data) : ''}` : `<span class="t-alerta">saldo não conferido</span> · só movimentos desde ${dm(s.desde) || 'o início'}`}</div></div>
+      <div class="it-s">${s.conferido ? `${Math.abs(dif) > 0.004 ? `<span class="neg">Diferença de ${brl(dif)}</span>` : '<span class="t-ok">✓ conferido</span>'} ${ult ? 'em ' + dm(ult.data) : ''}` : `<span class="t-alerta">saldo não conferido</span> · só movimentos desde ${dm(s.desde) || 'o início'}`}</div></div>
     <div class="it-v ${s.saldo < 0 && c.tipo !== 'cartao' ? 'neg' : ''}">${brl(s.saldo)}${c.tipo === 'cartao' && s.saldo < 0 ? '<small>fatura aberta</small>' : ''}</div>
     <div class="ct-b">${c.tipo === 'cartao' && s.saldo < 0 ? `<button class="btn mini" onclick="formFatura('${c.id}')">Pagar fatura</button>` : ''}
       ${!caixinha && c.tipo !== 'especie' ? `<button class="btn mini sec" onclick="formExtrato('${c.id}')">Importar extrato</button>` : ''}
@@ -1381,11 +1423,12 @@ function telaMais() {
     ${itemMenu('Revisão da semana', 'PF + PJ: o que mudou e o que ajustar no mês', "go('revisao')", 'rev')}
     ${itemMenu('Previsão da PJ', 'Agendado na PJ × o que o orçamento precisa, 4 meses', "go('previsao')", 'prev')}
     ${itemMenu('Calendário', 'Saldo dia a dia até o mês que vem · simular uma compra', "go('calendario')", 'cal')}
-    ${itemMenu('Plano do mês', 'Cada item do mês · item avulso · fechar o mês', "go('plano')", 'plano')}
+    ${itemMenu('Plano do mês', 'Saldo, compromissos e previsão do mês', "go('plano')", 'plano')}
     ${itemMenu('Movimentos', 'Todos os lançamentos do mês', "go('movs')", 'setas')}
     ${itemMenu('Conferir com o banco', 'Importar extrato e conferir saldos', "go('conciliar')", 'banco')}
     ${itemMenu('Dívidas', 'Saldos, parcelas e simulação de quitação', "go('dividas')", 'cartao')}
     ${ORC.ativo(ST.cfg, FX.mesDe(stHoje())) ? '' : itemMenu('Modelo do planejamento', 'Base para criar os próximos meses', "UI.modelo=true;go('plano')", 'plano')}
+    ${itemMenu('Orçamento', 'Planejamento de receitas, despesas e reservas', "go('orcamento')", 'ajuste')}
   </div>${telaAjustes(true)}`;
 }
 function telaAjustes(dentroDoMais) {

@@ -752,6 +752,28 @@ const ctxM = (mes, hoje) => run(`stCtx(${JSON.stringify(mes)}, ${JSON.stringify(
     igual('mês que não é o atual: só o planejado', [FX.quadroMes('PF', Object.assign({}, c, { mes: '2027-06' })).atual, 'eventos' in FX.quadroMes('PF', Object.assign({}, c, { mes: '2027-06' }))], [false, false]);
   }
 
+  titulo('Plano: o pessoal só projeta a transferência quando o PJ tem caixa');
+  {
+    const mes = '2027-04', hoje = '2027-04-01';
+    const conta = (entidade, saldoInicial) => ({ id: entidade, entidade, tipo: 'corrente', saldoInicial, dataSaldoInicial: hoje });
+    const cliente = (data, valor, realizado = false) => ({ tabela: 'entries', data, valor, realizado, entidade: 'PJ', natureza: 'entrada' });
+    const ctx = {
+      mes, hoje, cfg: {},
+      contas: [conta('PJ', 200), conta('PF', 0)],
+      itens: [
+        { id: 'pro', mes, entidade: 'PJ', tipo: 'prolabore', dia: 5, valor: 500 },
+        { id: 'conta', mes, entidade: 'PF', tipo: 'pagamento', dia: 7, valor: 500 },
+      ],
+      movs: [cliente(hoje, 200, true), cliente('2027-04-10', 200), cliente('2027-04-12', 100)],
+    };
+    const Q = FX.quadroMes('PF', ctx);
+    igual('PJ já recebeu 200 e as parcelas previstas financiam o restante nas suas datas',
+      [Q.clientes.recebido, Q.ponte.podeHoje, Q.eventos.filter(e => e.lado === 'entra').map(e => [e.data, e.valor])],
+      [200, 200, [['2027-04-05', 200], ['2027-04-10', 200], ['2027-04-12', 100]]]);
+    igual('PF fecha com zero mas tem falta no vencimento', [Q.fimMes, Q.falta.valor, Q.falta.data, Q.falta.dataMaxima],
+      [0, 300, '2027-04-07', '2027-04-07']);
+  }
+
   titulo('Categorias: criar uma fixa nova (Cuidados pessoais)');
   const cfgCat = JSON.parse(JSON.stringify(ST.cfg));
   cfgCat.categorias.PF.push({ nome: 'Cuidados pessoais', grupo: 'Fixas' });
