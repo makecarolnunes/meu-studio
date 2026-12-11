@@ -596,13 +596,14 @@ const FX = (function () {
     const out = { itens: pro, previsto, transferido, falta, faltou, encerradas, proximo: pro.find(i => PENDENTE(i._status)) || null };
     if (!contas.some(c => c.entidade === 'PJ' && c.tipo === 'corrente')) return out;
     const resPJ = resumo('PJ', ctx);
+    const saldoPJ = mes === mesDe(hoje) ? ctx.saldoPlanejamento?.PJ ?? resPJ.saldoBancario : resPJ.saldoBancario;
     const entraPJ = mes === mesDe(hoje) ? entradasPrevistas('PJ', ctx, todos) : [];
     const saiPJ = necessidades('PJ', ctx, todos);
     if (resPJ.faturaACobrir > EPS) saiPJ.push({ data: hoje, venc: hoje, valor: resPJ.faturaACobrir, tipo: 'fatura', titulo: 'Fatura do cartão' });
     const ordem = saiPJ.slice().sort((a, b) => String(a.venc).localeCompare(String(b.venc)) || prioridade(a.tipo) - prioridade(b.tipo));
     // Cada recebimento financia os próximos destinos na ordem do plano.
     // Uma parcela pode ser financiada em mais de uma data.
-    const fontes = [{ data: hoje, valor: resPJ.saldoBancario }].concat(entraPJ.slice().sort((a, b) => a.data.localeCompare(b.data)));
+    const fontes = [{ data: hoje, valor: saldoPJ }].concat(entraPJ.slice().sort((a, b) => a.data.localeCompare(b.data)));
     const porItemHoje = {}, porItemMes = {}, parcelas = {};
     let destino = 0, restante = ordem[0]?.valor || 0, caixa = 0;
     fontes.forEach((fonte, indice) => {
@@ -624,7 +625,7 @@ const FX = (function () {
     const somaObj = o => r2(Object.values(o).reduce((total, valor) => total + valor, 0));
     const aReceberPJ = somaV(entraPJ);
     return Object.assign(out, {
-      naContaPJ: resPJ.saldoBancario, aReceberPJ, porItemHoje, porItemMes, parcelas,
+      naContaPJ: saldoPJ, aReceberPJ, porItemHoje, porItemMes, parcelas,
       podeHoje: somaObj(porItemHoje), podeNoMes: somaObj(porItemMes),
       semDinheiro: r2(Math.max(0, falta - somaObj(porItemMes))),
     });
@@ -636,6 +637,8 @@ const FX = (function () {
     const todos = pre.itens || itensDoMes(ctx.itens, mes, movs, hoje, cfg);
     const res = pre.resumo || resumo(entidade, ctx);
     const atual = mes === mesDe(hoje);
+    const saldoInformado = atual ? ctx.saldoPlanejamento?.[entidade] : null;
+    const saldo = saldoInformado ?? res.saldoBancario;
     // contas de dinheiro (corrente; espécie só se tiver saldo)
     const correntes = res.saldos.filter(s => s.conta.tipo === 'corrente' || (s.conta.tipo === 'especie' && Math.abs(s.saldo) > EPS));
     const principal = correntes.find(s => s.conta.tipo === 'corrente' && s.conta.padrao) || correntes.find(s => s.conta.tipo === 'corrente') || null;
@@ -643,7 +646,7 @@ const FX = (function () {
     const datas = correntes.filter(s => s.conferido).map(s => s.conta.dataSaldoInicial).sort();
     const cxs = res.saldos.filter(s => s.conta.tipo === 'caixinha');
     const out = {
-      entidade, mes, atual, naConta: res.saldoBancario, principal: principal && principal.conta, correntes,
+      entidade, mes, atual, naConta: saldo, saldoInformado, saldoRegistrado: res.saldoBancario, principal: principal && principal.conta, correntes,
       conferido, conferidoEm: datas.length ? datas[0] : null,
       caixinhas: res.reservado, caixinhasNegativas: cxs.filter(s => s.saldo < -EPS).map(s => s.conta),
       faturaACobrir: res.faturaACobrir,
@@ -678,25 +681,27 @@ const FX = (function () {
       proSemDinheiro = r2(proSemDinheiro + restante);
       return partes;
     });
-    const L = linhaDoTempo(res.saldoBancario, entradas, sai);
+    const L = linhaDoTempo(saldo, entradas, sai);
     out.proSemDinheiro = proSemDinheiro;
+    const recebidos = movs.filter(m => m.tabela === 'entries' && m.realizado && mesDe(m.data) === mes && m.data <= hoje)
+      .sort((a, b) => b.data.localeCompare(a.data));
     out.clientes = {
-      recebido: somaV(movs.filter(m => m.tabela === 'entries' && m.realizado && mesDe(m.data) === mes && m.data <= hoje)),
+      recebido: somaV(recebidos), recebidos,
       previstos: entradasPrevistas('PJ', ctx, todos).sort((a, b) => a.venc.localeCompare(b.venc)),
     };
     const livre = r2(Math.max(0, L.minimo));
-    let aDistribuir = r2(Math.max(0, res.saldoBancario - livre));
+    let aDistribuir = r2(Math.max(0, saldo - livre));
     const destinos = L.eventos.filter(e => e.lado === 'sai').map(e => {
       const daConta = Math.min(aDistribuir, e.valor);
       aDistribuir = r2(aDistribuir - daConta);
       return { ...e, daConta };
     });
-    const dataFalta = res.saldoBancario < -EPS ? hoje : L.primeiraFalta;
-    const saldoNaPrimeiraFalta = L.eventos.filter(e => e.data === dataFalta).at(-1)?.saldoApos ?? res.saldoBancario;
-    const faltaInicial = r2(-Math.min(saldoNaPrimeiraFalta, dataFalta === hoje ? res.saldoBancario : 0));
+    const dataFalta = saldo < -EPS ? hoje : L.primeiraFalta;
+    const saldoNaPrimeiraFalta = L.eventos.filter(e => e.data === dataFalta).at(-1)?.saldoApos ?? saldo;
+    const faltaInicial = r2(-Math.min(saldoNaPrimeiraFalta, dataFalta === hoje ? saldo : 0));
     return Object.assign(out, {
       destinos, eventos: L.eventos, entra: L.entra, sai: L.sai, fimMes: L.fim,
-      livre, comprometido: r2(Math.max(0, res.saldoBancario - livre)),
+      livre, comprometido: r2(Math.max(0, saldo - livre)),
       falta: L.minimo < -EPS ? { valor: r2(-L.minimo), data: dataFalta, valorInicial: faltaInicial, dataMaxima: L.dataMinimo || hoje } : null,
     });
   }
@@ -879,7 +884,7 @@ const FX = (function () {
     const saldos = {}, entra = [], sai = [];
     ents.forEach(ent => {
       const res = resumo(ent, ctx0);
-      saldos[ent] = res.saldoBancario;
+      saldos[ent] = ctx.saldoPlanejamento?.[ent] ?? res.saldoBancario;
       const s0 = necessidades(ent, ctx0, todos0);
       if (res.faturaACobrir > EPS) s0.push({ data: hoje, venc: hoje, valor: res.faturaACobrir, tipo: 'fatura', titulo: 'Fatura do cartão' });
       s0.concat(necessidades(ent, ctx1, todos1, { semSaldoCaixinha: true })).forEach(e => {

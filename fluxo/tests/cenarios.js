@@ -863,7 +863,7 @@ const ctxM = (mes, hoje) => run(`stCtx(${JSON.stringify(mes)}, ${JSON.stringify(
   const Rab = run(`ORC.reservas(orcAtual().orc, painel(), stCtx('2027-04'))`);
   txt = ver(`UI.tab='reservas';render()`);
   if (process.env.TXT) console.log('RESERVAS>>', txt.slice(0, 1500));
-  igual('Reservas: falta guardar em abril + os seis números', txt.includes('Falta guardar em abril') && txt.includes(run(`brl(${Rab.falta})`))
+  igual('Reservas: falta guardar em abril + os seis números', txt.includes('Falta destinar em abril') && txt.includes(run(`brl(${Rab.falta})`))
     && ['Meta do mês', 'Guardado', 'Falta guardar', 'Usado no mês', 'Meses anteriores', 'Saldo hoje'].every(k => txt.includes(k)), true);
   igual('Reservas: Sazonais com o ano por categoria', txt.includes('Por categoria no ano') && txt.includes('No ano'), true);
   txt = ver(`UI.tab='inicio';UI.ent='PJ';render()`);

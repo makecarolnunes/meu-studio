@@ -232,9 +232,16 @@ window.DB = {
 
   entries: {
     async list() {
-      const { data, error } = await _sb.from('entries').select('*').order('data_pag', { ascending: false });
-      if (error) throw error;
-      return data.map(_entryFromDb);
+      const entries = [];
+      const tamanho = 500;
+      for (let inicio = 0; ; inicio += tamanho) {
+        const { data, error } = await _sb.from('entries').select('*')
+          .order('data_pag', { ascending: false }).order('id')
+          .range(inicio, inicio + tamanho - 1);
+        if (error) throw error;
+        entries.push(...data.map(_entryFromDb));
+        if (data.length < tamanho) return entries;
+      }
     },
     async create(e) {
       const row = _entryToDb(e);

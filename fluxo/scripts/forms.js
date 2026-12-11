@@ -61,7 +61,7 @@ function formReceberCliente(entryId) {
 }
 
 // ── EXECUTAR ITEM DO PLANO ───────────────────────────────
-function formExecutar(itemId) {
+function formExecutar(itemId, valorSugerido, peloChecklist) {
   const ctx = stCtx(UI.mes);
   const i = FX.itensDoMes(ST.itens, ST.itens.find(x => x.id === itemId).mes, ctx.movs, ctx.hoje, ctx.cfg).find(x => x.id === itemId);
   if (!i) return;
@@ -77,7 +77,7 @@ function formExecutar(itemId) {
     corpo = campo('Pago com', `<select class="fi" id="ex-conta" onchange="exAtualizaResgate()">${optContas(i.entidade, ['corrente', 'caixinha', 'cartao', 'especie'], contaPadr)}</select>`) +
       (cx && FX.saldoConta(cx, stMovs(), stHoje(), ST.cfg || FX_MODELO.config).saldo > 0.01 ? `<label class="chk" id="ex-resg-wrap"><input type="checkbox" id="ex-resgatar"> Tirei da caixinha <b>${esc(cx.nome)}</b>${info('Marque só se você resgatou da caixinha no banco para pagar.')}</label>` : '') +
       `<div class="nota" id="ex-nota-cartao" style="display:none">No cartão: a despesa entra hoje e a reserva continua na caixinha até você pagar a fatura (Caixinhas › cartão › Pagar).</div>` +
-      `<label class="chk"><input type="checkbox" id="ex-resto"> Ainda vou pagar o resto${info('A conta fecha com o valor pago. Marcando, a diferença vira outra conta neste mês.')}</label>`;
+      `<label class="chk"><input type="checkbox" id="ex-resto" ${peloChecklist && valorSugerido > FX.EPS && valorSugerido < falta - FX.EPS ? 'checked' : ''}> Ainda vou pagar o resto${info('A conta fecha com o valor pago. Marcando, a diferença vira outra conta neste mês.')}</label>`;
   } else if (i.tipo === 'prolabore') {
     corpo = `<div class="nota">Cria a <b>saída PJ</b> (Inter PJ → sua conta pessoal) e a <b>entrada PF</b> vinculada. No Financeiro aparece como saída “Pró-labore” de natureza Pessoal.</div>` +
       campo('Sai da conta PJ', `<select class="fi" id="ex-conta">${optContas('PJ', ['corrente'], i.contaId)}</select>`) +
@@ -94,7 +94,7 @@ function formExecutar(itemId) {
     ${jaPagos.length ? `<div class="sub-t">Já pagou?${info('Se o pagamento já está no app (veio do extrato, saiu pela PJ…), toque nele para ligar a esta conta. Não cria outro.')}</div>
       ${jaPagos.map(m => `<div class="mini-l lnk-l" onclick="acLigarPagamento('${i.id}', '${esc(m.key)}')"><span>${dm(m.data)} · ${esc(m.descricao || m.categoria)}</span><span class="lnk xs">ligar</span><b>${brl(m.valor)}</b></div>`).join('')}
       <div class="sub-t">Ou registre agora</div>` : ''}
-    <div class="two">${campo('Valor real', inValor('ex-valor', falta))}${campo('Data', inData('ex-data', dataPadrao(i._data)))}</div>
+    <div class="two">${campo('Valor real', inValor('ex-valor', valorSugerido ?? falta))}${campo('Data', inData('ex-data', peloChecklist ? stHoje() : dataPadrao(i._data)))}</div>
     ${corpo}
     ${rodape(`acExecutar('${i.id}')`, 'Registrar', FX.PENDENTE(i._status) ? `<div class="row"><button class="lnk sm" onclick="formReprogramar('${i.id}')">Reprogramar</button>${i._realizado > FX.EPS ? `<button class="lnk sm" onclick="acSoIsso('${i.id}')">Só isso este mês</button>` : `<button class="lnk sm" onclick="acDispensar('${i.id}')">Dispensar este mês</button>`}</div>` : '')}`);
   exAtualizaResgate();
@@ -228,13 +228,13 @@ function formReservar(ent) {
     <button class="btn ghost" onclick="fecharModal()">Cancelar</button>`);
 }
 
-function formGasto(ent, caixinhaId) {
+function formGasto(ent, caixinhaId, direto) {
   ent = ent || UI.ent;
   if (ent === 'PF' && !ST.pfLiberado) return abrirLoginPF();
   const ctx = stCtx(UI.mes);
   const pend = FX.itensDoMes(ST.itens, UI.mes, ctx.movs, ctx.hoje, ctx.cfg).filter(i => i.entidade === ent && i.tipo === 'pagamento' && FX.PENDENTE(i._status));
   const cx = caixinhaId ? stConta(caixinhaId) : null;
-  abrirModal(`<h2>Gasto ${ent}</h2>
+  abrirModal(`<h2>${direto ? 'Gasto direto da conta' : 'Gasto ' + ent}</h2>
     <div class="two">${campo('Valor', inValor('g-valor', ''))}${campo('Data', inData('g-data'))}</div>
     ${campo('Descrição', `<input class="fi" id="g-desc" placeholder="Ex.: Uber para atendimento">`)}
     ${ent === 'PJ' ? `<label class="chk"><input type="checkbox" id="g-pess" onchange="gPessoal()"> Gasto pessoal pago pela PJ${info('Escolha uma categoria pessoal: não conta como despesa da empresa.')}</label>` : ''}

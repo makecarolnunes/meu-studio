@@ -7,7 +7,7 @@
 // ════════════════════════════════════════════════════════════
 
 const UI = {
-  tab: 'inicio',         // inicio | revisao | distribuir | gastos | reservas | orcamento | previsao | calendario | plano | movs | conciliar | dividas | ajustes | mais · fora do menu: caixinhas | analises
+  tab: 'plano',         // inicio | revisao | distribuir | gastos | reservas | orcamento | previsao | calendario | plano | movs | conciliar | dividas | ajustes | mais · fora do menu: caixinhas | analises
   ent: 'PF',             // PF | PJ — vale para todas as telas
   mes: stHoje().slice(0, 7),
   modelo: false,         // Plano: editando o modelo
@@ -18,10 +18,10 @@ const UI = {
   _pn: {},               // painel do mês calculado nesta renderização
 };
 // nomes antigos das abas (links e preferência salva) → telas novas
-const TAB_ALIAS = { mes: 'inicio', pendencias: 'inicio', hoje: 'inicio', movimentos: 'movs', extrato: 'conciliar' };
+const TAB_ALIAS = { mes: 'plano', pendencias: 'plano', hoje: 'plano', movimentos: 'movs', extrato: 'conciliar' };
 try {
   const s = JSON.parse(localStorage.getItem('mk_fluxo_ui') || 'null');
-  if (s) { UI.tab = TAB_ALIAS[s.tab] || s.tab || UI.tab; UI.ent = s.ent || UI.ent; }
+  if (s) { UI.tab = s.tab === 'inicio' ? 'plano' : TAB_ALIAS[s.tab] || s.tab || UI.tab; UI.ent = s.ent || UI.ent; }
 } catch (_) {}
 function uiPersist() { try { localStorage.setItem('mk_fluxo_ui', JSON.stringify({ tab: UI.tab, ent: UI.ent })); } catch (_) {} }
 
@@ -45,16 +45,11 @@ const ICO = {
   engr: _sv('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   mais: _sv('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
 };
-// Menu (etapa 6, proposta de 02/12/2026): as telas principais + "Mais".
-// Computador: tudo no menu lateral. Celular: 5 botões embaixo (Hoje ·
-// Distribuir · Gastos · Reservas · Plano do mês) e o resto no ⋯ do topo.
-// Fora do menu (continuam funcionando, em Ajustes › Telas antigas):
-// Caixinhas (Reservas substitui) e Análises.
+// O Plano do mês é a tela inicial. A visão anterior de Hoje fica no menu Mais.
 const NAV = [
   { id: 'plano', rot: 'Plano do mês', ico: 'plano', grupo: '' },
-  { id: 'inicio',    rot: 'Hoje',                 ico: 'casa',    grupo: '' },
   { id: 'revisao',   rot: 'Revisão da semana',    ico: 'rev',     grupo: '' },
-  { id: 'distribuir', rot: 'Distribuir',          ico: 'dist',    grupo: '' },
+  { id: 'distribuir', rot: 'Recebimentos',          ico: 'dist',    grupo: '' },
   { id: 'gastos',    rot: 'Gastos',               ico: 'gasto',   grupo: '' },
   { id: 'reservas',  rot: 'Reservas',             ico: 'cofre',   grupo: '' },
   { id: 'orcamento', rot: 'Orçamento',            ico: 'ajuste',  grupo: '' },
@@ -67,17 +62,13 @@ const NAV = [
 ];
 // celular: tela aberta por outra marca o botão "dono" (inclui); o que não tem dono marca o ⋯ do topo
 const NAV_BAIXO = [
-  { id: 'inicio', rot: 'Hoje', ico: 'casa', inclui: ['revisao'] },
-  { id: 'distribuir', rot: 'Distribuir', ico: 'dist', inclui: ['calendario', 'previsao'] },
+  { id: 'plano', rot: 'Plano do mês', ico: 'plano', inclui: ['revisao'] },
+  { id: 'distribuir', rot: 'Recebimentos', ico: 'dist', inclui: ['calendario', 'previsao'] },
   { id: 'gastos', rot: 'Gastos', ico: 'gasto', inclui: ['movs'] },
   { id: 'reservas', rot: 'Reservas', ico: 'cofre', inclui: ['caixinhas'] },
-  { id: 'plano', rot: 'Plano do mês', ico: 'plano' },
 ];
 
 function renderNav() {
-  const urg = ST.contas.length && (UI.ent === 'PJ' || ST.pfLiberado)
-    ? painel().acoes.filter(a => ['atencao', 'atrasado', 'hoje'].includes(a.grupo)).length : 0;
-  const badge = id => id === 'inicio' && urg ? `<i class="badge" aria-label="${urg} para agora">${urg}</i>` : '';
   const lat = document.getElementById('lateral');
   if (lat) {
     let g = null;
@@ -85,13 +76,13 @@ function renderNav() {
       <button class="btn lat-novo" onclick="menuNovo()">+ Registrar</button>
       <nav class="lat-nav">${NAV.map(n => {
         const cab = n.grupo !== g ? (g = n.grupo, n.grupo ? `<div class="lat-grp">${n.grupo}</div>` : '') : '';
-        return `${cab}<button data-tab="${n.id}" class="${UI.tab === n.id ? 'on' : ''}" onclick="go('${n.id}')" ${UI.tab === n.id ? 'aria-current="page"' : ''}>${ICO[n.ico]}<span>${n.rot}</span>${badge(n.id)}</button>`;
+        return `${cab}<button data-tab="${n.id}" class="${UI.tab === n.id ? 'on' : ''}" onclick="go('${n.id}')" ${UI.tab === n.id ? 'aria-current="page"' : ''}>${ICO[n.ico]}<span>${n.rot}</span></button>`;
       }).join('')}</nav>`;
   }
   const tb = document.getElementById('tabs');
   if (tb) tb.innerHTML = NAV_BAIXO.map(n => {
     const on = UI.tab === n.id || (n.inclui || []).includes(UI.tab);
-    return `<button data-tab="${n.id}" class="${on ? 'on' : ''}" onclick="go('${n.id}')" ${on ? 'aria-current="page"' : ''}>${ICO[n.ico]}<span>${n.rot}</span>${badge(n.id)}</button>`;
+    return `<button data-tab="${n.id}" class="${on ? 'on' : ''}" onclick="go('${n.id}')" ${on ? 'aria-current="page"' : ''}>${ICO[n.ico]}<span>${n.rot}</span></button>`;
   }).join('');
   const bm = document.getElementById('bt-mais');
   if (bm) { const on = !NAV_BAIXO.some(n => n.id === UI.tab || (n.inclui || []).includes(UI.tab)); bm.classList.toggle('on', on); }
