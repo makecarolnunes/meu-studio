@@ -156,16 +156,16 @@ function formDesmarcarPagamento(id) {
   if (!i) return;
   abrirModal(`<h2>Desmarcar pagamento · ${esc(FX.nomeItem(i))}</h2>
     <p>A conta volta às pendências para você editar. O lançamento continua em Movimentos e pode ser ligado à conta novamente.</p>
-    ${rodape(`executar(() => AC.desmarcarPagamento('${i.id}'), 'Conta reaberta').then(r => { if (r !== undefined) formValorConta('${i.id}'); })`, 'Desmarcar pago')}`);
+    ${rodape(`executar(() => AC.desmarcarPagamento('${i.id}'), 'Conta reaberta').then(r => { if (r !== undefined) formValorPlano('${i.id}'); })`, 'Desmarcar pago')}`);
 }
 
-function formValorConta(id) {
+function formValorPlano(id) {
   const i = stItem(id);
   if (!i) return;
   abrirModal(`<h2>Editar valor · ${esc(FX.nomeItem(i))}</h2>
-    ${campo('Valor previsto', inValor('vc-valor', i.valor))}
-    <p class="sm muted">Só em ${nomeMes(i.mes)}. O pagamento pode ser registrado depois.</p>
-    ${rodape(`executar(() => AC.editarValorConta('${i.id}', $v('vc-valor')), 'Valor da conta atualizado')`, 'Salvar valor')}`);
+    ${campo('Valor total previsto', inValor('vc-valor', i.valor))}
+    <p class="sm muted">A mudança vale só para ${nomeMes(i.mes)}.</p>
+    ${rodape(`executar(() => AC.editarValorPlano('${i.id}', $v('vc-valor')), 'Valor atualizado')`, 'Salvar valor')}`);
 }
 
 function formItem(id) {

@@ -218,6 +218,25 @@ const movs = () => run('stMovs()');
   igual('fevereiro criado sozinho pelo orçamento', [f.some(x => x.acao === 'criado' && x.mes === '2027-02'), ST.planos.find(p => p.mes === '2027-02').origem], [true, 'orcamento']);
   igual('fevereiro: Pole Dance (4/12)', FX.nomeItem(item('2027-02', 'Pole Dance — parcela')), 'Pole Dance — parcela (4/12)');
 
+  titulo('11. Editar valores no Plano do mês');
+  run(`stHoje = () => '2027-01-02'`);
+  const pro = item(JAN, 'Pró-labore — 1ª parcela', 'PJ');
+  const reserva = itensMes(JAN).find(i => i.entidade === 'PJ' && i.tipo === 'aporte' &&
+    ST.contas.find(c => c.id === i.caixinhaId)?.finalidade !== 'semanada');
+  const semana1 = item(JAN, 'Semanada — semana 1', 'PF');
+  const semana2 = item(JAN, 'Semanada — semana 2', 'PF');
+  const semana2Antes = semana2.valor;
+  for (const [ent, i, v] of [['PJ', pro, 1250], ['PJ', reserva, 321.45], ['PF', semana1, 410]]) {
+    ver(`UI.mes='${JAN}';UI.ent='${ent}';UI.tab='plano';render()`);
+    igual(`Plano ${ent}: valor abre edição para ${i.descricao}`, el('view').innerHTML.includes(`formValorPlano('${i.id}')`), true);
+    await AC.editarValorPlano(i.id, String(v));
+    igual(`Valor salvo no item ${i.descricao}`, itensMes(JAN).find(j => j.id === i.id).valor, v);
+  }
+  igual('Outra semana da PF mantém o valor', itensMes(JAN).find(i => i.id === semana2.id).valor, semana2Antes);
+  igual('Sincronizar janeiro preserva as três edições', (await AC.sincronizarMes(JAN)).mudou, false);
+  const base = ORC.gerarItensMes(ST.cfg.orcamento, '2027-02', ST.cfg, ST.contas);
+  igual('A edição não se propaga para fevereiro', base.find(i => i.chave === semana1.origemItemId.slice(4)).valor === 410, false);
+
   console.log(`\n${falhas ? '✗' : '✓'} ${ok} verificações ok, ${falhas} falha(s)`);
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -676,8 +676,8 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
       ? categoriasSazonais(i, itens, ctx, e?.valor ?? valor) : [];
     adicionar(reserva?._data || i._data, { aSeparar, feito, html: `<div class="q-check plano-destino plano-${tipo} ${feito ? 'q-check-feito' : ''}">
       <div><span class="plano-tipo">${icone}${rotulo}</span><strong>${feito ? '✓ ' : ''}${esc(nome)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
-      ${i.tipo === 'pagamento' && pendente && !fechado
-        ? `<button class="plano-valor plano-editar" onclick="formValorConta('${i.id}')" aria-label="Editar valor · ${esc(nome)}"><b>${brl(valor)}</b><small>Editar valor</small></button>`
+      ${pendente && !fechado
+        ? `<button class="plano-valor plano-editar" onclick="formValorPlano('${i.id}')" aria-label="Editar valor · ${esc(nome)}"><b>${brl(valor)}</b><small>Editar valor</small></button>`
         : `<b class="plano-valor">${brl(valor)}</b>`}
       ${pendente && cobertura != null && cobertura < aSeparar ? `<div class="plano-cobertura">${cobertura > FX.EPS ? brl(cobertura) + ' do saldo agora · ' + brl(FX.r2(aSeparar - cobertura)) + ' ficam pendentes' : 'Aguardando saldo'}</div>` : ''}
       ${pendente && !fechado ? `<button class="btn mini sec" onclick="formExecutar('${i.id}', ${sugestao ?? 'null'}, true)" aria-label="${acao} · ${esc(nome)}">${acao}</button>` : ''}

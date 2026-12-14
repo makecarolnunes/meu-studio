@@ -6,7 +6,8 @@
 //   linha = a composição (Luz, Mercado, Roupas…), com valor por mês,
 //           trimestre ou ano, dia (contas com data) e vigência.
 // O plano de cada mês é GERADO daqui (gerarItensMes): o total de cada
-// caixinha é a soma das linhas — nunca digitado à parte.
+// caixinha parte da soma das linhas. O Plano permite ajustar um aporte
+// específico em orc.ajustesAportes[mes], pela chave estável do grupo ou semana.
 // Ajuste do mês (orc.ajustes[mes][linhaId] = {valor} | {pausado}) é
 // temporário: muda só aquele mês, nunca o orçamento-base.
 // ════════════════════════════════════════════════════════════
@@ -84,6 +85,7 @@ const ORC = (function () {
   function gerarItensMes(orc, mes, cfg, contas) {
     const out = [];
     const sems = FX.semanas(mes, cfg);
+    const aportes = orc.ajustesAportes?.[mes] || {};
     orc.grupos.forEach((g, gi) => {
       const vals = linhasDe(orc, g.id).map(l => ({ l, v: valorNoMes(orc, l, mes) }));
       const total = r2(vals.reduce((t, x) => t + x.v, 0));
@@ -91,17 +93,21 @@ const ORC = (function () {
       const corrente = FX.contaPadrao(contas || [], g.entidade, 'corrente');
       const add = (chave, o, k) => out.push(Object.assign({ chave, grupoId: g.id, entidade: g.entidade, contaId: null, caixinhaId: null,
         categoria: '', dividaId: null, parcelas: null, mesInicio: null, mesFim: null, ordem: gi * 100 + k }, o));
+      const addAporte = (chave, dados, k) => {
+        const valor = aportes[chave] ?? dados.valor;
+        if (valor > EPS) add(chave, { ...dados, tipo: 'aporte', valor, caixinhaId: cx.id }, k);
+      };
       const vig = l => l.parcelas && l.mesInicio ? { parcelas: Number(l.parcelas), mesInicio: l.mesInicio, mesFim: fimDe(l) } : {};
 
       if (g.modo === 'semanada') {
-        if (!(total > EPS) || !cx) return;
+        if (!cx) return;
         semanasDoTotal(orc, g, mes, sems, total).forEach((v, k) => {
-          if (v > EPS) add(`g:${g.id}:s${sems[k].n}`, { tipo: 'aporte', dia: sems[k].diaIni, descricao: 'Semanada — semana ' + sems[k].n, valor: v, caixinhaId: cx.id }, k);
+          addAporte(`g:${g.id}:s${sems[k].n}`, { dia: sems[k].diaIni, descricao: 'Semanada — semana ' + sems[k].n, valor: v }, k);
         });
         return;
       }
-      if ((g.modo === 'contas' || g.modo === 'reserva') && cx && total > EPS)
-        add('g:' + g.id, { tipo: 'aporte', dia: Number(g.dia) || 1, descricao: cx.nome, valor: total, caixinhaId: cx.id }, 0);
+      if ((g.modo === 'contas' || g.modo === 'reserva') && cx)
+        addAporte('g:' + g.id, { dia: Number(g.dia) || 1, descricao: cx.nome, valor: total }, 0);
       vals.forEach(({ l, v }, k) => {
         if ((g.modo === 'prolabore' || g.modo === 'receita') && v > EPS)
           add('l:' + l.id, { tipo: g.modo, dia: Number(l.dia) || 1, descricao: l.nome, valor: v, contaId: corrente ? corrente.id : null }, k + 1);
