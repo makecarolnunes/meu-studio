@@ -331,6 +331,17 @@ window.DB = {
   },
 
   orcamentos: {
+    async fechadosClientes() {
+      const rows = [];
+      for (let inicio = 0; ; inicio += 500) {
+        const { data, error } = await _sb.from('orcamentos')
+          .select('id,cliente,servico,status,data_evento,origem,local_tipo,equipe,responsavel,obs')
+          .eq('status', 'Fechado').order('id').range(inicio, inicio + 499);
+        if (error) throw error;
+        rows.push(...data.map(_orcFromDb));
+        if (data.length < 500) return rows;
+      }
+    },
     async list() {
       const { data, error } = await _sb.from('orcamentos').select('*').order('created_at', { ascending: false });
       if (error) throw error;

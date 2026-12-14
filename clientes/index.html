@@ -6,9 +6,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Clientes · Meu Studio</title>
-  <link rel="stylesheet" href="../shared/css/tokens.css">
-  <link rel="stylesheet" href="../shared/css/base.css">
-  <link rel="stylesheet" href="./styles/clientes.css">
+  <link rel="stylesheet" href="../shared/css/tokens.css?v=1214">
+  <link rel="stylesheet" href="../shared/css/base.css?v=1214">
+  <link rel="stylesheet" href="./styles/clientes.css?v=1214">
 </head>
 <body>
 
@@ -36,28 +36,31 @@
 
 <div class="ftabs">
   <button class="ftab on" data-f="todos"     onclick="setF(this)">Todos</button>
-  <button class="ftab"    data-f="Realizado"  onclick="setF(this)">✅ Realizado</button>
-  <button class="ftab"    data-f="Previsto"   onclick="setF(this)">🔮 Previsto</button>
-  <button class="ftab"    data-f="Noiva"      onclick="setF(this)">💍 Noivas</button>
+  <button class="ftab"    data-f="Realizado"  onclick="setF(this)">Realizado</button>
+  <button class="ftab"    data-f="Previsto"   onclick="setF(this)">Previsto</button>
+  <button class="ftab"    data-f="Noiva"      onclick="setF(this)">Noivas</button>
 </div>
-<div class="ftabs" id="equipe-tabs" style="display:none;margin-top:4px"></div>
 
 <div id="aviso" class="aviso">
   💡 Horários não encontrados no Google Agenda para este mês. Verifique se os eventos estão salvos pelo sistema de Confirmação de Agendamento.
 </div>
 
 <div class="chips" id="chips"></div>
+<section id="painel" aria-label="Resumo dos atendimentos"></section>
+<details class="criterios"><summary>Como ler os números</summary>Clientes únicas são contadas pelo nome no mês. Cada nome por dia vale um atendimento, mesmo com sinal e saldo ou um grupo na mesma reserva. Registros sem nome ficam fora das clientes únicas. Usamos a data do serviço ou, se faltar, a do pagamento. A situação vem do Financeiro e datas futuras ficam como previstas. Toque nas barras para filtrar por serviço e equipe.</details>
+<div class="busca"><input id="nome" type="search" placeholder="Buscar cliente" aria-label="Buscar cliente" oninput="render()"><button id="csv" onclick="exportar()">Baixar CSV</button></div>
+<div id="resultado" aria-live="polite"></div>
 <div class="content" id="content">
   <div class="loader"><div class="spinner"></div><br>Carregando dados...</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="../config.js"></script>
-<script src="../shared/js/db.js?v=20261210-auth"></script>
-<script src="./scripts/clientes.js?v=20261210-auth"></script>
+<script src="../shared/js/db.js?v=1214"></script>
+<script src="./scripts/clientes.js?v=1214"></script>
 <script src="../shared/js/global-search.js"></script>
 <script src="../shared/js/global-notes.js"></script>
-<script src="../shared/js/sidebar.js?v=20261210-auth"></script>
+<script src="../shared/js/sidebar.js?v=1214"></script>
 <script src="../shared/js/alerts.js?v=20261210-auth"></script>
 </body>
 </html>

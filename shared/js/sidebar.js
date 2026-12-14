@@ -79,6 +79,7 @@
       items: [
         { id: 'orcamentos', label: 'Orçamentos', path: 'orcamentos/orcamentos_novo.html', icon: IC.doc },
         { id: 'financeiro', label: 'Financeiro', path: 'financeiro/',                     icon: IC.fin },
+        { id: 'clientes', label: 'Clientes', path: 'clientes/', icon: IC.cal },
         { id: 'fluxo',      label: 'Meu dinheiro', path: 'fluxo/',                        icon: IC.cal },
       ]
     },
@@ -100,7 +101,7 @@
   ];
 
   // Módulos fora do menu (rotas independentes, listadas em /modulos/)
-  var HIDDEN = ['clientes', 'acervo', 'direcao', 'validador', 'formacao', 'cdc',
+  var HIDDEN = ['acervo', 'direcao', 'validador', 'formacao', 'cdc',
                 'centromarca', 'radar', 'tiktok', 'tarefas', 'estoque', 'modulos'];
   var IN_HIDDEN = HIDDEN.indexOf(ACTIVE) !== -1;
 

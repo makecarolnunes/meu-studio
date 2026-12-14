@@ -19,7 +19,7 @@ let calMap         = {};
 let selMonth       = new Date().getMonth();
 let selYear        = new Date().getFullYear();
 let curFilter      = 'todos';
-let curEquipeFilter= 'todos';
+
 
 // 6.G.1 · Contatos de clientes (telefone WhatsApp)
 // Map { nome_normalizado: { telefone, obs, nomeOriginal } }
@@ -62,6 +62,7 @@ function dot(state) {
 //  NAVEGAÇÃO
 // ══════════════════════════════════════════════════════════
 function chm(d) {
+  equipe = null;
   selMonth += d;
   if (selMonth < 0)  { selMonth = 11; selYear--; }
   if (selMonth > 11) { selMonth = 0;  selYear++; }
@@ -73,11 +74,6 @@ function chm(d) {
 function setF(btn) {
   curFilter = btn.dataset.f;
   document.querySelectorAll('.ftab').forEach(b => b.classList.toggle('on', b === btn));
-  render();
-}
-
-function setEquipeF(v) {
-  curEquipeFilter = v;
   render();
 }
 
@@ -103,10 +99,12 @@ function syncAll() {
 async function loadFromSupabase() {
   try {
     dot('syncing');
-    const [entriesResult, contatosResult] = await Promise.all([
+    const [entriesResult, contatosResult, orcs] = await Promise.all([
       DB.entries.list(),
       DB.clienteContatos.list().catch(() => ({})),
+      DB.orcamentos.fechadosClientes().catch(() => null),
     ]);
+    orcamentos = orcs || [];
     if (Array.isArray(entriesResult)) {
       entries = entriesResult;
       localStorage.setItem('mk_entries', JSON.stringify(entries));
@@ -116,6 +114,7 @@ async function loadFromSupabase() {
       try { localStorage.setItem('mk_cliente_contatos', JSON.stringify(contatos)); } catch(_) {}
     }
     dot('ok');
+    if (!orcs) document.getElementById('hsub').textContent = 'Somente Financeiro · orçamentos indisponíveis';
   } catch(e) {
     dot('offline');
   }
@@ -278,6 +277,8 @@ async function loadCalendar() {
 }
 
 function matchHorario(entry) {
+  if (entry.hora) return entry.hora;
+  if (!entry.cliente) return null;
   const date = entry.dataServ || entry.dataPag;
   if (!date || !calMap[date]?.length) return null;
   const cli = norm(entry.cliente);
@@ -302,83 +303,129 @@ function norm(s) {
 // ══════════════════════════════════════════════════════════
 //  RENDER
 // ══════════════════════════════════════════════════════════
-function render() {
-  const hoje = todayStr();
-  document.getElementById('mlab').textContent = `${MONTHS[selMonth]} ${selYear}`;
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+}
 
-  // Filtrar por mês — usa dataServ como data do atendimento
-  let list = entries.filter(e => {
-    const date = e.dataServ || e.dataPag;
-    if (!date) return false;
-    const [y, m] = date.split('-');
-    return parseInt(y) === selYear && parseInt(m) - 1 === selMonth;
-  });
+function categoria(servicos) {
+  const texto = servicos.map(norm).filter(s => !/curso|aula|automaq/.test(s)).join(' ');
+  const make = /\b(maq|maquiagem|maquiagens|make|makeup)\b/.test(texto);
+  const cabelo = /cabelo|penteado|escova|babyliss/.test(texto);
+  return make ? (cabelo ? 'Maq + cabelo' : 'Só maquiagem') : cabelo ? 'Só cabelo' : 'Outros';
+}
 
-  // Deduplicar: mesmo cliente + mesma data → uma entrada por atendimento
-  // Para decidir o status final: se alguma entrada para esse par é Realizado E a data já passou → Realizado
-  const map = {};
-  list.forEach(e => {
-    const key = `${e.dataServ || e.dataPag}|${norm(e.cliente)}`;
-    if (!map[key]) { map[key] = e; return; }
-    // Prefere entrada com status Realizado (para datas passadas, o statusDoAtendimento vai usar isso)
-    if (map[key].status === 'Previsto' && e.status === 'Realizado') map[key] = e;
-  });
-  let uniq = Object.values(map);
-
-  // Aplicar filtro por tab
-  if (curFilter === 'Noiva') {
-    uniq = uniq.filter(e => e.origem === 'Noiva');
-  } else if (curFilter !== 'todos') {
-    uniq = uniq.filter(e => statusDoAtendimento(e) === curFilter);
+function atendimentos(financeiro, fechados, mes) {
+  const rows = new Map();
+  const vinculados = new Map();
+  function incluir(e, data, servico, hora) {
+    if (!data?.startsWith(mes + '-')) return;
+    const nome = norm(e.cliente).replace(/\s+/g, ' ');
+    const key = data + '|' + (nome || '#' + e.id);
+    if (!rows.has(key)) rows.set(key, {...e, dataServ:data, nome, equipe:'', servicos:new Set(), hora:''});
+    const r = rows.get(key);
+    if (servico?.trim()) r.servicos.add(servico.trim());
+    if (hora && (!r.hora || hora < r.hora)) r.hora = hora;
+    if (e.tipo && !r.tipo && data === (e.dataServ || e.dataPag)) { r.id = e.id; r.tipo = e.tipo; }
+    if (e.status === 'Realizado') r.status = e.status;
+    if (norm(e.origem) === 'noiva') r.origem = 'Noiva';
+    r.equipe ||= e.equipe?.trim().replace(/\s+/g, ' ') || '';
+    r.responsavel ||= e.responsavel;
   }
-
-  // Aplicar filtro por equipe
-  if (curEquipeFilter === '__sem__') uniq = uniq.filter(e => !e.equipe);
-  else if (curEquipeFilter !== 'todos') uniq = uniq.filter(e => e.equipe === curEquipeFilter);
-
-  // Montar filtro de equipe dinâmico
-  const equipesNoMes = [...new Set(Object.values(map).map(e => e.equipe).filter(Boolean))];
-  const equipeTabsEl = document.getElementById('equipe-tabs');
-  if (equipeTabsEl) {
-    if (equipesNoMes.length) {
-      equipeTabsEl.style.display = '';
-      const opts = [{eq:'todos',l:'Todas'},{eq:'__sem__',l:'Sem equipe'},...equipesNoMes.map(eq=>({eq,l:eq}))];
-      equipeTabsEl.innerHTML = opts.map(o=>`<button class="ftab${curEquipeFilter===o.eq?' on':''}" onclick="setEquipeF('${o.eq}')">${o.l}</button>`).join('');
-    } else {
-      equipeTabsEl.style.display = 'none';
+  for (const o of fechados) {
+    if (o.Status !== 'Fechado') continue;
+    const slots = safeJSONcli(o.Obs?.split('__SLOTS__=')[1], []);
+    const agenda = Array.isArray(slots) && slots.some(s => s?.data)
+      ? slots.filter(Boolean) : [{data:o.DataEvento, servico:o.Servico}];
+    vinculados.set(o.ID, {agenda, o});
+    for (const s of agenda) {
+      const data = s.data || o.DataEvento;
+      incluir({id:'orc-'+o.ID+'-'+data, cliente:o.Cliente, origem:o.Origem, local:o.LocalTipo,
+        equipe:o.Equipe, responsavel:o.Responsavel, status:'Previsto'}, data, s.servico || o.Servico, s.horario);
     }
   }
+  for (const e of financeiro) {
+    const id = e.obs?.match(/Orçamento\s+(\S+)/i)?.[1];
+    const vinculo = vinculados.get(id);
+    if (vinculo) {
+      const {agenda, o} = vinculo;
+      for (const s of agenda) {
+        const data = s.data || o.DataEvento || e.dataServ || e.dataPag;
+        incluir({...e, id:o.Cliente ? e.id : 'orc-'+o.ID+'-'+data, cliente:o.Cliente}, data, s.servico || e.servico);
+      }
+    } else incluir(e, e.dataServ || e.dataPag, e.servico);
+  }
+  return Array.from(rows.values(), r => ({...r, servico:[...r.servicos].join(' + '),
+    grupo:categoria([...r.servicos]), time:norm(r.equipe)}));
+}
 
-  const total      = uniq.length;
-  const realizados = uniq.filter(e => statusDoAtendimento(e) === 'Realizado').length;
-  const previstos  = uniq.filter(e => statusDoAtendimento(e) === 'Previsto').length;
+let grupo = '', equipe = null, visiveis = [], orcamentos = [];
+function exportar() {
+  const cell = v => '"' + String(v || '').replace(/^([\s]*[=+@-])/, "'$1").replaceAll('"','""') + '"';
+  const dados = [['Data','Hora','Cliente','Serviço','Categoria','Equipe de terceiros','Profissional','Situação'],
+    ...visiveis.map(e => [e.dataServ,matchHorario(e),e.cliente,e.servico,e.grupo,e.equipe,e.responsavel,statusDoAtendimento(e)])];
+  const csv = dados.map(row => row.map(cell).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF',csv], {type:'text/csv;charset=utf-8'}));
+  a.download = 'clientes-' + visiveis[0].dataServ.slice(0,7) + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
 
-  document.getElementById('msub').textContent = total
-    ? `${total} atendimento${total !== 1 ? 's' : ''}`
-    : '';
-
-  document.getElementById('chips').innerHTML = total ? `
-    <div class="chip">
-      <div class="chip-lbl">Total</div>
-      <div class="chip-val">${total}</div>
-    </div>
-    <div class="chip">
-      <div class="chip-lbl" style="color:var(--ok)">Realizados</div>
-      <div class="chip-val" style="color:var(--ok)">${realizados}</div>
-    </div>
-    <div class="chip">
-      <div class="chip-lbl" style="color:#7c4a00">Previstos</div>
-      <div class="chip-val" style="color:var(--amber)">${previstos}</div>
-    </div>
-  ` : '';
-
+function render() {
+  const hoje = todayStr();
+  const el = id => document.getElementById(id);
+  el('mlab').textContent = MONTHS[selMonth] + ' ' + selYear;
+  const mes = selYear + '-' + String(selMonth+1).padStart(2,'0');
+  const todas = atendimentos(entries, orcamentos, mes);
+  const busca = norm(el('nome').value);
+  const base = todas.filter(e => e.nome.includes(busca) && (curFilter === 'todos' ||
+    (curFilter === 'Noiva' ? e.origem === 'Noiva' : statusDoAtendimento(e) === curFilter)));
+  const porEquipe = e => equipe === null || e.time === equipe;
+  const porGrupo = e => !grupo || e.grupo === grupo;
+  const uniq = visiveis = base.filter(porEquipe).filter(porGrupo);
+  const total = uniq.length;
+  const clientes = new Set(uniq.map(e => e.nome).filter(Boolean)).size;
+  const terceiros = uniq.filter(e => e.time).length;
+  const previstos = todas.filter(e => statusDoAtendimento(e) === 'Previsto').length;
+  el('msub').textContent = (todas.length - previstos) + ' realizados · ' + previstos + ' previstos';
+  el('chips').innerHTML = [['Clientes únicas',clientes],['Atendimentos',total],['Equipe externa',terceiros]]
+    .map(([label,n]) => `<div class="chip"><div class="chip-lbl">${label}</div><strong class="chip-val">${n}</strong></div>`).join('');
+  const painel = el('painel');
+  painel.replaceChildren();
+  function barras(titulo, lista, opcoes, campo, ativo, mudar) {
+    const bloco = document.createElement('div');
+    bloco.innerHTML = '<h2>'+titulo+'</h2>';
+    for (const [valor,label] of opcoes) {
+      const n = lista.filter(e => e[campo] === valor).length;
+      const pct = Math.round(100*n/(lista.length || 1));
+      const btn = document.createElement('button');
+      btn.setAttribute('aria-pressed', ativo === valor);
+      btn.innerHTML = `<span>${esc(label)}</span><i><b style="width:${pct}%"></b></i><small>${pct}%</small><strong>${n}</strong>`;
+      btn.onclick = () => { mudar(valor); render(); };
+      bloco.append(btn);
+    }
+    painel.append(bloco);
+  }
+  const times = new Map(todas.filter(e=>e.time).map(e=>[e.time,e.equipe]));
+  barras('Serviços', base.filter(porEquipe), ['Maq + cabelo','Só maquiagem','Só cabelo','Outros'].map(g=>[g,g]),
+    'grupo', grupo, v => grupo = grupo === v ? '' : v);
+  barras('Equipes de terceiros', base.filter(porGrupo), [...times, ['', 'Sem equipe externa']],
+    'time', equipe, v => equipe = equipe === v ? null : v);
+  el('csv').disabled = !total;
+  el('resultado').textContent = total + (total === 1 ? ' atendimento' : ' atendimentos');
+  if (grupo || equipe !== null || busca || curFilter !== 'todos') {
+    const botao = document.createElement('button');
+    botao.textContent = 'Limpar filtros';
+    botao.onclick = () => { grupo=''; equipe=null; el('nome').value=''; setF(document.querySelector('[data-f="todos"]')); };
+    el('resultado').append(botao);
+  }
   const content = document.getElementById('content');
 
   if (total === 0) {
     content.innerHTML = `
       <div class="empty">
         <span class="ico">📋</span>
-        <p>Nenhum atendimento em<br><strong>${MONTHS[selMonth]} ${selYear}</strong></p>
+        <p>Nenhum atendimento encontrado em<br><strong>${MONTHS[selMonth]} ${selYear}</strong></p>
       </div>`;
     return;
   }
@@ -418,10 +465,10 @@ function render() {
         : (e.local === 'Em Domicílio' || (e.servico||'').toLowerCase().includes('domicílio'))
           ? 'Domicílio' : (e.local || '');
 
-      const equipeTag = e.equipe ? `<span style="display:inline-block;background:#e0f7fa;color:#006064;border-radius:8px;padding:1px 7px;font-size:.65rem;font-weight:600;margin-left:4px;vertical-align:middle">↑ ${e.equipe}</span>` : '';
+      const equipeTag = e.equipe ? `<span style="display:inline-block;background:#e0f7fa;color:#006064;border-radius:8px;padding:1px 7px;font-size:.65rem;font-weight:600;margin-left:4px;vertical-align:middle">↑ ${esc(e.equipe)}</span>` : '';
 
       // Registro de follow ups já enviados para essa entry
-      const eid   = e.id || (e.dataServ||e.dataPag||'') + '|' + (e.cliente||'').toLowerCase().trim();
+      const eid   = String(e.id || "").replace(/[^a-zA-Z0-9_-]/g, "_") || (e.dataServ||e.dataPag||'') + '|' + (e.cliente||'').toLowerCase().trim();
       fuEntryMap[eid] = e;
       const fuHist   = fuGetHistory(eid);
       const fuBadge  = fuHist.length ? `<span class="fu-hist-dot">${fuHist.length}</span>` : '';
@@ -438,13 +485,13 @@ function render() {
         <div class="entry ${isReal ? 'real' : 'prev'} ${isNoiva ? 'noiva' : ''} entry-fu">
           ${isNoiva ? `<div class="noiva-emoji">👰</div>` : ''}
           <div class="e-time">${horario
-            ? `<div class="e-time-val">${horario}</div>`
+            ? `<div class="e-time-val">${esc(horario)}</div>`
             : `<div class="e-time-em">—</div>`}</div>
           <div class="e-info">
-            <div class="e-name">${e.cliente || '(sem nome)'}${equipeTag}</div>
+            <div class="e-name">${esc(e.cliente || '(sem nome)')}${equipeTag}</div>
             <div class="e-srv">
-              ${icon} ${srv}
-              ${localTag ? `<span class="e-local">${localTag}</span>` : ''}
+              ${icon} ${esc(srv)}
+              ${localTag ? `<span class="e-local">${esc(localTag)}</span>` : ''}
             </div>
           </div>
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0">
