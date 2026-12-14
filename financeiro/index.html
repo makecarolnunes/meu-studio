@@ -9,7 +9,7 @@
     <title>Financeiro · Meu Studio</title>
     <link rel="stylesheet" href="../shared/css/tokens.css">
     <link rel="stylesheet" href="../shared/css/base.css">
-    <link rel="stylesheet" href="./styles/financeiro.css?v=20261119k">
+    <link rel="stylesheet" href="./styles/financeiro.css?v=20261214-menu-dinheiro">
     <!-- Fiscal CSS: estilos do fluxo de import (modal, revisão).
          Todos seletores com prefixo .fs- não conflitam. -->
     <link rel="stylesheet" href="./styles/fiscal.css">
@@ -77,7 +77,7 @@
     </div>
 </div>
 
-<!-- Troca rápida entre os módulos de dinheiro (mesma chave no Meu dinheiro) -->
+<!-- Troca rápida no celular; no desktop, Meu dinheiro fica no menu lateral. -->
 <nav class="mod-sw" aria-label="Módulos de dinheiro"><a class="on" aria-current="page">Financeiro</a><a href="../fluxo/?ent=PJ">Meu dinheiro</a></nav>
 
 <div class="content" id="content"></div>
@@ -103,6 +103,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
         Fiscal
     </button>
+    <a class="ni fin-nav-dinheiro" href="../fluxo/?ent=PJ">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18m-6 5h2"/></svg>
+        Meu dinheiro
+    </a>
 </nav>
 
 </div><!-- /app -->
