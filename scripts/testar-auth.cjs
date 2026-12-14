@@ -39,6 +39,7 @@ async function main() {
   await window.DB.auth.signInWithGoogle('https://example.com/app/');
   assert.equal(received.provider, 'google');
   assert.equal(received.options.redirectTo, 'https://example.com/app/');
+  assert.equal(received.options.queryParams.prompt, "select_account");
   session = { user: { id: 'unlisted' } };
   assert.equal(await window.DB.auth.currentOwner(), null);
   assert.equal(localStorage.mk_auth_v2, undefined);

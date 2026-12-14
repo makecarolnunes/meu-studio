@@ -1197,7 +1197,7 @@ window.DB = {
       _guard();
       const { error } = await _sb.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo },
+        options: { redirectTo, queryParams: { prompt: 'select_account' } },
       });
       if (error) throw error;
     },
