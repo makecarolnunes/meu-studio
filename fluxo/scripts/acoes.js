@@ -396,6 +396,25 @@ const AC = (function () {
     return item;
   }
 
+  function grupoReserva(item) {
+    if (!item || item.tipo !== 'aporte' || item.avulso || !ORC.ativo(ST.cfg, item.mes)) return null;
+    return ST.cfg.orcamento.grupos.find(g => g.modo === 'reserva' && g.entidade === item.entidade &&
+      item.origemItemId === 'orc:g:' + g.id);
+  }
+
+  async function editarDiaReserva(id, valor) {
+    const item = stItem(id), grupo = grupoReserva(item);
+    if (!grupo || item.mes < _mesAtual()) throw _erro('Abra o plano atual para mudar a data.');
+    if (item.entidade === 'PF' && !ST.pfLiberado) throw _erro('Abra o financeiro pessoal para editar.');
+    _planoAberto(item.mes);
+    const dia = Number(valor);
+    if (!Number.isInteger(dia) || dia < 1 || dia > 31) throw _erro('Escolha um dia de 1 a 31.');
+    const orc = _clone(_orc());
+    orc.grupos.find(g => g.id === grupo.id).dia = dia;
+    await _gravarOrc(orc);
+    return _sincronizarAbertos(_mesAtual());
+  }
+
   async function editarValorPlano(id, valor) {
     const item = stItem(id);
     if (!item || !['pagamento', 'prolabore', 'aporte'].includes(item.tipo)) throw _erro('Item do plano não encontrado.');
@@ -1169,7 +1188,7 @@ const AC = (function () {
     fecharMes, reabrirMes, transferir, executarAporte, pagarFatura, registrarGasto, pagarItem, pagarProlabore,
     registrarEntradaPF, confirmarRecebimento, conciliar, prepararExtrato, aplicarExtrato,
     salvarConta, salvarDivida, salvarConfig, classificar, excluirTransferencia, criarContaFixa,
-    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, editarValorPlano, desmarcarPagamento, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho,
+    rascunhoOrcamento, diferencasMes, sincronizarMes, ativarOrcamento, grupoReserva, editarDiaReserva, editarValorPlano, desmarcarPagamento, salvarLinha, removerLinha, ativarLinha, ajustarLinhaMes, salvarRascunho,
     revisaoAgora, simularRevisao, garantirRevisao, novaRevisao, decidirRevisao, aplicarAjustes };
 })();
 

@@ -686,6 +686,7 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
       ${pendente && cobertura != null && cobertura < aSeparar ? `<div class="plano-cobertura">${cobertura > FX.EPS ? brl(cobertura) + ' do saldo agora · ' + brl(FX.r2(aSeparar - cobertura)) + ' ficam pendentes' : 'Aguardando saldo'}</div>` : ''}
       ${editar ? `<button class="btn mini sec" onclick="formExecutar('${i.id}', ${sugestao ?? 'null'}, true)" aria-label="${acao} · ${esc(nome)}">${acao}</button>` : ''}
       ${desfazer ? `<button class="btn mini sec plano-desmarcar" onclick="formDesmarcarPagamento('${i.id}')">Desmarcar pago</button>` : ''}
+      ${!fechado && i.mes >= FX.mesDe(ctx.hoje) && AC.grupoReserva(i) ? `<button class="lnk sm plano-ver-pf" onclick="formDiaReserva('${i.id}')">Editar dia mensal</button>` : ''}
       ${i.tipo === 'prolabore' && ST.pfLiberado ? `<button class="lnk sm plano-ver-pf" onclick="setEnt('PF')">Ver destinos no pessoal</button>` : ''}
       ${categorias.length ? `<details class="q-categorias" ${feito ? '' : 'open'}><summary>Divisão por categoria</summary>
         ${categorias.map(c => `<div class="kv sm"><span>${esc(c.nome)}</span><b>${brl(c.valor)}</b></div>`).join('')}</details>` : ''}

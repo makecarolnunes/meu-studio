@@ -163,6 +163,15 @@ function formDesmarcarPagamento(id) {
     ${rodape(`executar(() => AC.desmarcarPagamento('${i.id}'), 'Conta reaberta').then(r => { if (r !== undefined) formValorPlano('${i.id}'); })`, 'Desmarcar pago')}`);
 }
 
+function formDiaReserva(id) {
+  const item = stItem(id), grupo = AC.grupoReserva(item);
+  if (!grupo) return;
+  abrirModal(`<h2>Dia mensal · ${esc(item.descricao)}</h2>
+    ${campo('Dia do mês', `<input id="reserva-dia" class="fi" type="number" min="1" max="31" step="1" value="${Number(grupo.dia)}">`)}
+    <p>Vale para o mês atual e os próximos. Meses fechados e movimentações ficam como estão.</p>
+    ${rodape(`executar(() => AC.editarDiaReserva('${id}', $v('reserva-dia')), 'Dia mensal atualizado')`, 'Salvar dia mensal')}`);
+}
+
 function formValorPlano(id) {
   const i = stItem(id);
   if (!i) return;

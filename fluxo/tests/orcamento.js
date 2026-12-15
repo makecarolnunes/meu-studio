@@ -234,6 +234,14 @@ const movs = () => run('stMovs()');
   }
   igual('Outra semana da PF mantém o valor', itensMes(JAN).find(i => i.id === semana2.id).valor, semana2Antes);
   igual('Sincronizar janeiro preserva as três edições', (await AC.sincronizarMes(JAN)).mudou, false);
+  for (const nome of ['Reposição', 'Cursos e investimentos']) {
+    const atual = item(JAN, nome, 'PJ');
+    const valor = atual.valor;
+    await AC.editarDiaReserva(atual.id, '15');
+    igual(nome + ' no dia 15 sem alterar valor', [item(JAN, nome, 'PJ').dia, item(JAN, nome, 'PJ').valor], [15, valor]);
+    igual(nome + ' em fevereiro', item('2027-02', nome, 'PJ').dia, 15);
+  }
+
   const base = ORC.gerarItensMes(ST.cfg.orcamento, '2027-02', ST.cfg, ST.contas);
   igual('A edição não se propaga para fevereiro', base.find(i => i.chave === semana1.origemItemId.slice(4)).valor === 410, false);
 
