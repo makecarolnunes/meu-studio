@@ -457,8 +457,8 @@ const titulo = t => console.log('\n■ ' + t);
     await b.js(`UI.ent = 'PF'; go('plano')`);
     check('plano desktop coloca checklist e saldo lado a lado', await b.js(`(() => {
       const lista = document.querySelector('.q-cam').getBoundingClientRect();
-      const saldo = document.querySelector('.plano-saldo').getBoundingClientRect();
-      return lista.right < saldo.left && Math.abs(lista.top - saldo.top) < 2;
+      const saldo = document.querySelector('.plano-confere').getBoundingClientRect();
+      return lista.right < saldo.left && !document.querySelector('.plano-confere button, .plano-confere [onclick]');
     })()`));
     const itemEdicao = await b.js(`(() => {
       const i = ST.itens.find(i => i.mes === UI.mes && i.entidade === 'PF' && i.tipo === 'pagamento' &&

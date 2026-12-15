@@ -217,6 +217,24 @@ const movs = () => run('stMovs()');
   const f = await AC.garantirMeses('2027-01-21');
   igual('fevereiro criado sozinho pelo orçamento', [f.some(x => x.acao === 'criado' && x.mes === '2027-02'), ST.planos.find(p => p.mes === '2027-02').origem], [true, 'orcamento']);
   igual('fevereiro: Pole Dance (4/12)', FX.nomeItem(item('2027-02', 'Pole Dance — parcela')), 'Pole Dance — parcela (4/12)');
+  titulo('Mesma agenda em dezembro, janeiro e fevereiro');
+  run("stHoje = () => '2026-12-14'");
+  for (const mes of [DEZ, JAN, '2027-02']) {
+    for (const ent of ['PJ', 'PF']) {
+      run(`UI.mes='${mes}';UI.ent='${ent}';UI.tab='plano';UI.modelo=false;render()`);
+      const html = el('view').innerHTML;
+      igual(mes + ' ' + ent + ' mantém cartões por dia e resumo', ['plano-acao','plano-saldo','q-cam','q-dia','plano-destino','plano-extra','q-itens'].every(cl => html.includes(cl)), true);
+      const confere = html.split('<aside class="plano-confere">')[1].split('</aside>')[0];
+      igual(mes + ' ' + ent + ' conferência sem ações', !/<button|onclick=/.test(confere) && confere.includes('Saídas'), true);
+      igual(mes + ' ' + ent + ' ações na lista principal', /O que fazer agora[\s\S]*plano-destino[\s\S]*formExecutar/.test(html.split('<aside class="plano-confere">')[0]), ST.planos.find(p => p.mes === mes).status !== 'fechado');
+      if (mes === DEZ) continue;
+      igual(mes + ' ' + ent + ' abre as datas sem usar saldo de hoje', !html.includes('plano-proximos') && !html.includes('formSaldoPlano()') && html.includes('plano-editar'), true);
+      const linha = itensMes(mes).find(i => i.entidade === ent && i.tipo === 'pagamento' && !i.dispensado);
+      run(`formExecutar('${linha.id}', null, true)`);
+      igual('Formulário usa o mês escolhido', el('modal-box').innerHTML.includes('value="' + mes + '-'), true);
+    }
+  }
+
 
   titulo('11. Editar valores no Plano do mês');
   run(`stHoje = () => '2027-01-02'`);

@@ -98,7 +98,7 @@ function formExecutar(itemId, valorSugerido, peloChecklist) {
     ${jaPagos.length ? `<div class="sub-t">Já pagou?${info('Se o pagamento já está no app (veio do extrato, saiu pela PJ…), toque nele para ligar a esta conta. Não cria outro.')}</div>
       ${jaPagos.map(m => `<div class="mini-l lnk-l" onclick="acLigarPagamento('${i.id}', '${esc(m.key)}')"><span>${dm(m.data)} · ${esc(m.descricao || m.categoria)}</span><span class="lnk xs">ligar</span><b>${brl(m.valor)}</b></div>`).join('')}
       <div class="sub-t">Ou registre agora</div>` : ''}
-    <div class="two">${campo('Valor real', inValor('ex-valor', valorSugerido ?? falta))}${campo('Data', inData('ex-data', peloChecklist ? stHoje() : dataPadrao(i._data)))}</div>
+    <div class="two">${campo('Valor real', inValor('ex-valor', valorSugerido ?? falta))}${campo('Data', inData('ex-data', dataPadrao(i._data)))}</div>
     ${corpo}
     ${rodape(`acExecutar('${i.id}')`, 'Registrar', FX.PENDENTE(i._status) ? `<div class="row"><button class="lnk sm" onclick="formReprogramar('${i.id}')">Reprogramar</button>${i._realizado > FX.EPS ? `<button class="lnk sm" onclick="acSoIsso('${i.id}')">Só isso este mês</button>` : `<button class="lnk sm" onclick="acDispensar('${i.id}')">Dispensar este mês</button>`}</div>` : '')}`);
   exAtualizaResgate();

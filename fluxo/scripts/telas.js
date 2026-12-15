@@ -428,7 +428,7 @@ function linhaItem(i, comEnt) {
     <div class="it-d">${dm(i._data)}<small>S${i._semana || ''}</small></div>
     <div class="it-m" onclick="formItem('${i.id}')"><div class="it-t">${esc(FX.nomeItem(i))}</div><div class="it-s">${esc(sub)}</div></div>
     <div class="it-r"><b>${brl(i.valor)}</b>${chip(i._status, i.tipo)}
-      ${vivo ? `<button class="btn mini" onclick="formExecutar('${i.id}')">${ACAO_LABEL[i.tipo]}</button>` : ''}</div>
+    </div>
   </div>`;
 }
 
@@ -467,6 +467,40 @@ function salvarSaldoPlano(ent) {
   render();
 }
 
+function conferenciaPlano(Q, itens) {
+  const grupos = [
+    ['Pró-labore', 'prolabore'], ['Reservas e semanadas', 'aporte'],
+    ['Pagamentos diretos', 'pagamento'], ['Pagamentos pelas caixinhas', 'caixinha'],
+    ['Entradas do plano', 'entrada'], ['Fora da previsão', 'fora']
+  ];
+  const porGrupo = new Map(grupos.map(([, k]) => [k, []]));
+  for (const i of itens) {
+    const tipo = ['dispensado', 'reprogramado'].includes(i._status) ? 'fora'
+      : i.entidade !== Q.entidade || i.tipo === 'receita' ? 'entrada'
+      : FX.consomeConta(i) ? i.tipo : 'caixinha';
+    porGrupo.get(tipo).push(i);
+  }
+  return `<aside class="plano-confere">
+    ${cartaoPlanejado(Q)}
+    <section class="card q-itens"><h3>Conferência do mês</h3>
+      <p class="sm muted">As saídas previstas incluem o dinheiro separado nas caixinhas, mesmo que ainda não tenha sido gasto.</p>
+      ${grupos.map(([nome, k]) => {
+        const linhas = porGrupo.get(k);
+        if (!linhas.length) return '';
+        const total = FX.r2(linhas.reduce((s, i) => s + Number(i.valor), 0));
+        return `<div class="confere-grupo">
+          <div class="kv"><strong>${nome}</strong><b>${brl(total)}</b></div>
+          ${k === 'caixinha' ? '<p class="sm muted">Os pagamentos pelas caixinhas não somam novamente nas saídas.</p>' : ''}
+          ${linhas.map(i => `<div class="confere-linha">
+            <span>${dm(i._data)}</span><span>${esc(FX.nomeItem(i))}</span>
+            <span>${brl(i.valor)}<small>${esc(ST_LABEL[i._status] || i._status)}</small></span>
+          </div>`).join('')}
+        </div>`;
+      }).join('')}
+    </section>
+  </aside>`;
+}
+
 function telaPlano() {
   if (UI.modelo) return telaModelo();
   const ent = UI.ent;
@@ -484,25 +518,33 @@ function telaPlano() {
   const im = todos.filter(i => i.entidade === ent || (ent === 'PF' && i.tipo === 'prolabore'));
   const fechado = plano?.status === 'fechado';
   const avisos = FX.checarPlano(todos.filter(i => i.entidade === ent || i.tipo === 'prolabore'), ST.contas.filter(c => c.entidade === ent));
-  const itens = plano ? cartaoItens(im, fechado, plano, !Q.atual) : criacao;
+  const itens = plano ? cartaoItens(im, fechado, plano, false) : criacao;
+  if (!Q.atual && !plano) return h + criacao;
+  // Mesma agenda em todos os meses, sem projetar o saldo de hoje nos demais.
+  if (!Q.atual) Q.destinos = FX.necessidades(ent, ctx, todos, { semSaldoCaixinha: true });
+  const agora = distribuirSaldoHoje(Q, im, ctx);
+  let detalhes;
   if (Q.atual) {
     const conferencias = Q.correntes.map(s => ({ ...s, ...conferenciaConta(s.conta, ctx) }));
     const temDiferenca = conferencias.some(s => Math.abs(s.dif) > 0.004);
-    const agora = distribuirSaldoHoje(Q, im, ctx);
-    h += `<div class="q-grade plano-acao">
-      ${cartaoTenho(Q, agora)}
-      ${cartaoCaminho(Q, im, ctx, fechado, agora)}
-      <details class="card q-detalhes plano-extra" ${UI.aberto.planoExtra ? 'open' : ''} ontoggle="UI.aberto.planoExtra=this.open">
-        <summary>Entradas, projeção e conferência</summary>
-        ${cartaoEntradas(Q)}${cartaoFecha(Q, !!plano, temDiferenca)}
-        ${cartaoConferencias(Q, conferencias, temDiferenca)}
-        <div class="dist-links"><button class="lnk" onclick="go('calendario')">Abrir calendário</button><button class="lnk" onclick="go('distribuir')">Destinos por recebimento</button></div>
-      </details>
-      ${itens}
-    </div>`;
+    detalhes = `${cartaoEntradas(Q)}${cartaoFecha(Q, !!plano, temDiferenca)}
+      ${cartaoConferencias(Q, conferencias, temDiferenca)}`;
   } else {
-    h += `<div class="cols"><div>${cartaoPlanejado(Q)}${cartaoPonte(Q)}</div><div>${itens}</div></div>`;
+    detalhes = cartaoPonte(Q);
   }
+  h += `<div class="q-grade plano-acao">
+    <div class="plano-principal">
+    ${Q.atual ? cartaoTenho(Q, agora) : ''}
+    ${cartaoCaminho(Q, im, ctx, fechado, agora)}
+    <details class="card q-detalhes plano-extra" ${UI.aberto.planoExtra ? 'open' : ''} ontoggle="UI.aberto.planoExtra=this.open">
+      <summary>${Q.atual ? 'Entradas, projeção e conferência' : 'Detalhes do planejamento'}</summary>
+      ${detalhes}
+      <div class="dist-links"><button class="lnk" onclick="go('calendario')">Abrir calendário</button><button class="lnk" onclick="go('distribuir')">Destinos por recebimento</button></div>
+    </details>
+    ${itens}
+    </div>
+    ${conferenciaPlano(Q, im)}
+  </div>`;
   if (avisos.length) h += `<div class="aviso">${avisos.map(a => esc(a.msg)).join('<br>')}</div>`;
   return h;
 }
@@ -699,6 +741,8 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
     return `<div class="q-dia"><h4>${data === ctx.hoje ? 'Hoje' : dm(data)}</h4>
       ${total > FX.EPS ? `<span>${brl(total)} a direcionar</span>` : ''}</div>${linhas.slice().sort((a, b) => Number(!!a.feito) - Number(!!b.feito)).map(l => l.html).join('')}`;
   };
+  if (!Q.atual) return `<section class="card q-cam"><h3>O que fazer agora</h3>
+    ${porData.map(linhasDoDia).join('') || '<p class="muted sm">Nenhum item neste mês.</p>'}</section>`;
   const atuais = porData.filter(([data]) => data <= ctx.hoje);
   const futuras = porData.filter(([data]) => data > ctx.hoje);
   return `<section class="card q-cam"><h3>O que fazer agora</h3>
@@ -771,12 +815,13 @@ function linhaEvento(e, mostrarOrigem) {
 
 // Mês que não é o atual: só o planejado (sem saldo de hoje)
 function cartaoPlanejado(Q) {
-  return `<section class="card q-fecha">
-    <h3>Planejado em ${nomeMes(UI.mes).split(' ')[0].toLowerCase()}${info('Mês que não é o atual: mostra só o plano.' + (Q.entidade === 'PJ' ? '\nEntra = recebimentos de clientes do mês.' : ''))}</h3>
-    <div class="q-conta">
-      <div><span>Entra</span><b class="q-in">${brl(Q.planejado.entra, true)}</b></div>
-      <div><span>Sai</span><b>${brl(-Q.planejado.sai, true)}</b></div>
-      <div class="tot"><span>Sobra</span><b class="${Q.planejado.sobra < 0 ? 'neg' : 't-ok'}">${brl(Q.planejado.sobra)}</b></div>
+  return `<section class="card plano-saldo">
+    <h3>Saldo previsto · ${Q.entidade}</h3>
+    <div class="hero-v">${brl(Q.planejado.sobra)}</div>
+    <span class="sm">Entradas menos saídas de ${nomeMes(Q.mes)}</span>
+    <div class="plano-numeros">
+      <div><small>Entradas</small><b>${brl(Q.planejado.entra)}</b></div>
+      <div><small>Saídas</small><b>${brl(Q.planejado.sai)}</b></div>
     </div></section>`;
 }
 
@@ -784,8 +829,8 @@ function cartaoPlanejado(Q) {
 function cartaoItens(im, fechado, plano, aberto) {
   const feitos = im.filter(i => !FX.PENDENTE(i._status)).length;
   const k = 'q-itens', open = UI.aberto[k] != null ? UI.aberto[k] : !!aberto;
-  return `<details class="card q-itens" ${open ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
-    <summary><span>Itens do plano</span><span class="muted sm">${feitos} de ${im.length} feitos</span></summary>
+  return `<details class="card plano-gerenciar" ${open ? 'open' : ''} ontoggle="UI.aberto['${k}']=this.open">
+    <summary><span>Gerenciar itens do plano</span><span class="muted sm">${feitos} de ${im.length} feitos</span></summary>
     <div class="lista">${im.map(i => linhaItem(i)).join('') || vazio('Sem itens.')}</div>
     <div class="toolbar q-tb"><span class="muted sm">${fechado ? '🔒 Mês fechado' : 'Origem: ' + (plano.origem === 'orcamento' || ORC.ativo(ST.cfg, UI.mes) ? 'orçamento' : plano.origem === 'modelo' ? 'modelo' : nomeMes(plano.origem || UI.mes))}</span>
       <span>${fechado ? `<button class="lnk" onclick="acFechar(false)">Reabrir</button>`
