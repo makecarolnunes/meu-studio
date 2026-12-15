@@ -674,7 +674,7 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
         i._direto > FX.EPS ? brl(i._direto) + ' gasto direto nesta categoria' : ''].filter(Boolean).join(' · ');
     const categorias = cx?.finalidade === 'sazonais' && i.tipo === 'aporte'
       ? categoriasSazonais(i, itens, ctx, e?.valor ?? valor) : [];
-    adicionar(reserva?._data || i._data, { aSeparar, feito, html: `<div class="q-check plano-destino plano-${tipo} ${feito ? 'q-check-feito' : ''}">
+    adicionar(reserva?._data || i._data, { aSeparar, feito, contaAberta: pendente && i.tipo === 'pagamento', html: `<div class="q-check plano-destino plano-${tipo} ${feito ? 'q-check-feito' : ''}">
       <div><span class="plano-tipo">${icone}${rotulo}</span><strong>${feito ? '✓ ' : ''}${esc(nome)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
       ${pendente && !fechado
         ? `<button class="plano-valor plano-editar" onclick="formValorPlano('${i.id}')" aria-label="Editar valor · ${esc(nome)}"><b>${brl(valor)}</b><small>Editar valor</small></button>`
@@ -694,12 +694,21 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
     return `<div class="q-dia"><h4>${data === ctx.hoje ? 'Hoje' : dm(data)}</h4>
       ${total > FX.EPS ? `<span>${brl(total)} a direcionar</span>` : ''}</div>${linhas.slice().sort((a, b) => Number(!!a.feito) - Number(!!b.feito)).map(l => l.html).join('')}`;
   };
-  const atuais = porData.filter(([data]) => data <= ctx.hoje);
+  // O histórico do PJ muda apenas a apresentação, sem dispensar pendências.
+  const anteriores = Q.entidade === 'PJ' ? porData.filter(([data]) => data < ctx.hoje) : [];
+  const contasAbertas = anteriores.reduce((n, [, linhas]) => n + linhas.filter(l => l.contaAberta).length, 0);
+  const atuais = porData.filter(([data]) => data === ctx.hoje || (Q.entidade !== 'PJ' && data < ctx.hoje));
   const futuras = porData.filter(([data]) => data > ctx.hoje);
   return `<section class="card q-cam"><h3>O que fazer agora</h3>
-    ${atuais.map(linhasDoDia).join('') || '<p class="muted sm">Nada pendente até hoje.</p>'}
+    ${atuais.map(linhasDoDia).join('') || (anteriores.length ? '<p class="muted sm">Nenhum item para hoje.</p>' : '<p class="muted sm">Nada pendente até hoje.</p>')}
     ${futuras.length ? `<details class="q-detalhes plano-proximos"><summary>Próximos dias · a partir de ${dm(futuras[0][0])}</summary>
       ${futuras.map(linhasDoDia).join('')}</details>` : ''}
+    ${anteriores.length ? `<details class="q-detalhes plano-anteriores"><summary>Conferir com o extrato
+      ${contasAbertas ? `<span class="t-alerta">${contasAbertas} ${contasAbertas === 1 ? 'conta em aberto' : 'contas em aberto'}</span>` : ''}</summary>
+      <p class="muted sm">Dias anteriores do plano PJ. Recolher esta lista não confirma pagamentos nem transferências. As pendências continuam no cálculo do saldo.</p>
+      ${anteriores.map(linhasDoDia).join('')}
+      <button class="btn mini sec" onclick="const lista=this.closest('details'); lista.open=false; lista.querySelector('summary').focus()">Conferir depois</button>
+    </details>` : ''}
   </section>`;
 }
 
