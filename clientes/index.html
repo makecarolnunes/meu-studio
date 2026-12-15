@@ -2,13 +2,13 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>Clientes · Meu Studio</title>
   <link rel="stylesheet" href="../shared/css/tokens.css?v=1214">
   <link rel="stylesheet" href="../shared/css/base.css?v=1214">
-  <link rel="stylesheet" href="./styles/clientes.css?v=1214">
+  <link rel="stylesheet" href="./styles/clientes.css?v=1214b">
 </head>
 <body>
 
@@ -25,6 +25,8 @@
   </div>
 </div>
 
+<main class="clientes-layout">
+<aside class="resumo-mes">
 <div class="msel">
   <button class="mnbtn" onclick="chm(-1)">‹</button>
   <div>
@@ -48,16 +50,20 @@
 <div class="chips" id="chips"></div>
 <section id="painel" aria-label="Resumo dos atendimentos"></section>
 <details class="criterios"><summary>Como ler os números</summary>Clientes únicas são contadas pelo nome no mês. Cada nome por dia vale um atendimento, mesmo com sinal e saldo ou um grupo na mesma reserva. Registros sem nome ficam fora das clientes únicas. Usamos a data do serviço ou, se faltar, a do pagamento. A situação vem do Financeiro e datas futuras ficam como previstas. Toque nas barras para filtrar por serviço e equipe.</details>
+</aside>
+<section class="agenda" aria-label="Agenda do mês">
 <div class="busca"><input id="nome" type="search" placeholder="Buscar cliente" aria-label="Buscar cliente" oninput="render()"><button id="csv" onclick="exportar()">Baixar CSV</button></div>
 <div id="resultado" aria-live="polite"></div>
 <div class="content" id="content">
   <div class="loader"><div class="spinner"></div><br>Carregando dados...</div>
 </div>
 
+</section>
+</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="../config.js"></script>
 <script src="../shared/js/db.js?v=1214"></script>
-<script src="./scripts/clientes.js?v=1214"></script>
+<script src="./scripts/clientes.js?v=1214b"></script>
 <script src="../shared/js/global-search.js"></script>
 <script src="../shared/js/global-notes.js"></script>
 <script src="../shared/js/sidebar.js?v=1214"></script>

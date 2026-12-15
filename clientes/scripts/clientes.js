@@ -4,13 +4,6 @@
 const MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho',
                 'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIAS   = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
-const SRV_ICON = {
-  'Maquiagem':'💄', 'Cabelo':'💇‍♀️', 'Maquiagem e Cabelo':'✨',
-  'Maquiagem no Studio':'💄', 'Maquiagem e Cabelo no Studio':'✨', 'Cabelo no Studio':'💇‍♀️',
-  'Maquiagem em domicílio':'💄', 'Maquiagem e Cabelo em domicílio':'✨', 'Cabelo em domicílio':'💇‍♀️',
-  'Curso de Automaquiagem':'📚'
-};
-
 const CAL_ID = 'c82d7e89c34b742daed656c5aa3113d25cb3feda4e8f159936750f2e17473b38@group.calendar.google.com';
 
 // ── DATA ──────────────────────────────────────────────────
@@ -458,7 +451,7 @@ function render() {
       const isReal   = status === 'Realizado';
       const isNoiva  = e.origem === 'Noiva';
       const horario  = matchHorario(e);
-      const icon     = SRV_ICON[e.servico] || '💅';
+
       const srv      = e.servico || '—';
       const localTag = e.local === 'Studio' || (e.servico||'').toLowerCase().includes('studio')
         ? 'Studio'
@@ -474,7 +467,7 @@ function render() {
       const fuBadge  = fuHist.length ? `<span class="fu-hist-dot">${fuHist.length}</span>` : '';
       const amanha   = new Date(); amanha.setDate(amanha.getDate() + 1);
       const amanhaStr = amanha.toISOString().split('T')[0];
-      const fuLabel  = (e.dataServ || e.dataPag) === amanhaStr ? '📅 Confirmar amanhã' : '📲 Follow Up';
+      const fuLabel  = (e.dataServ || e.dataPag) === amanhaStr ? 'Confirmar amanhã' : 'Follow up';
 
       const hasPhone = !!clientePhone(e.cliente);
       const waBtn = `<button class="wa-btn ${hasPhone ? 'wa-btn-ok' : 'wa-btn-empty'}" title="${hasPhone ? 'Abrir WhatsApp' : 'Adicionar telefone'}" oncontextmenu="event.preventDefault(); waEditPhone('${eid.replace(/'/g, "\\'")}'); return false;" onclick="event.stopPropagation(); waOpen('${eid.replace(/'/g, "\\'")}')">
@@ -482,26 +475,20 @@ function render() {
       </button>`;
 
       return `
-        <div class="entry ${isReal ? 'real' : 'prev'} ${isNoiva ? 'noiva' : ''} entry-fu">
-          ${isNoiva ? `<div class="noiva-emoji">👰</div>` : ''}
-          <div class="e-time">${horario
-            ? `<div class="e-time-val">${esc(horario)}</div>`
-            : `<div class="e-time-em">—</div>`}</div>
+        <div class="entry ${isReal ? 'real' : 'prev'} ${isNoiva ? 'noiva' : ''}">
+          <div class="e-time">${esc(horario || '—')}</div>
           <div class="e-info">
-            <div class="e-name">${esc(e.cliente || '(sem nome)')}${equipeTag}</div>
-            <div class="e-srv">
-              ${icon} ${esc(srv)}
-              ${localTag ? `<span class="e-local">${esc(localTag)}</span>` : ''}
+            <div class="e-name">${esc(e.cliente || '(sem nome)')} ${isNoiva ? '<span class="noiva-tag">Noiva</span>' : ''}${equipeTag}</div>
+            <div class="e-srv">${esc(srv)}
+              ${localTag && !norm(srv).includes(norm(localTag)) ? `<span class="e-local">${esc(localTag)}</span>` : ''}
             </div>
           </div>
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0">
-            ${waBtn}
-            ${isNoiva ? `<span class="noiva-tag">💍 Noiva</span>` : ''}
-            <span class="badge ${isReal ? 'badge-real' : 'badge-prev'}">${isReal ? 'Realizado' : 'Previsto'}</span>
-          </div>
+          <span class="badge ${isReal ? 'badge-real' : 'badge-prev'}">${isReal ? 'Realizado' : 'Previsto'}</span>
           <div class="fu-row">
-            <button class="fu-open-btn" onclick="event.stopPropagation(); openFuById('${eid.replace(/'/g, "\\'")}')">
-              ${fuLabel}${fuBadge}
+            ${waBtn}
+            <button class="fu-open-btn" title="${fuLabel}" aria-label="${fuLabel} para ${esc(e.cliente)}" onclick="event.stopPropagation(); openFuById('${eid.replace(/'/g, "\\'")}')">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z M8 9h8 M8 13h5"/></svg>
+              <span class="fu-label">${fuLabel}</span>${fuBadge}
             </button>
           </div>
         </div>`;
