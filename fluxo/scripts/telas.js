@@ -658,30 +658,34 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
     if (semanada && !feito) semanas.delete(i._semana);
     const reserva = totalizadores.find(a => a.caixinhaId === i.caixinhaId);
     const pendente = !feito && FX.PENDENTE(i._status);
+    const pro = i.tipo === 'prolabore';
+    const editar = !fechado && (pendente || (pro && i._status === 'encerrado'));
+    const desfazer = !fechado && (pro || (feito && i.tipo === 'pagamento')) && i._movs.length > 0;
     const valor = feito ? (realizado || Number(i.valor))
       : e ? FX.r2(e.valor + (e.coberto || 0)) : i._falta || Number(i.valor);
     const aSeparar = pendente ? e?.valor || 0 : 0;
     const nome = FX.nomeItem(i);
     const tipo = i.tipo === 'pagamento' ? 'pagar' : i.tipo === 'prolabore' ? 'transferir' : 'guardar';
     const rotulo = { pagar: 'Conta a pagar', transferir: 'Pró-labore', guardar: semanada ? 'Semanada' : 'Reserva mensal' }[tipo];
-    const acao = { pagar: 'Marcar pago', transferir: 'Marcar transferido', guardar: 'Marcar guardado' }[tipo];
+    const acao = { pagar: 'Marcar pago', transferir: 'Marcar pago', guardar: 'Marcar guardado' }[tipo];
     const icone = { pagar: ICO.plano, transferir: ICO.setas, guardar: ICO.caixa }[tipo];
     const cobertura = Q.saldoInformado != null && e && agora.porDestino.has(e) ? agora.porDestino.get(e) : null;
     const sugestao = cobertura > FX.EPS ? FX.r2(cobertura + (e.coberto || 0)) : (e?.semContas > FX.EPS ? e.valor : null);
-    const sub = feitaNaSemana ? (passada ? 'Guardado · semana encerrada' : 'Guardado') : feito ? (i.tipo === 'pagamento' ? 'Pago' : i._direto > FX.EPS ? brl(i._direto) + ' em gastos diretos' : 'Concluído')
+    const sub = pro && realizado > FX.EPS ? (feito ? 'Pago' : brl(realizado) + ' já transferidos')
+      : feitaNaSemana ? (passada ? 'Guardado · semana encerrada' : 'Guardado') : feito ? (i.tipo === 'pagamento' ? 'Pago' : i._direto > FX.EPS ? brl(i._direto) + ' em gastos diretos' : 'Concluído')
       : i._status === 'encerrado' ? 'Encerrado'
       : [cx && i.tipo === 'pagamento' ? cx.nome : '', reserva && i._data !== reserva._data ? 'Vence ' + dm(i._data) : '', e?.coberto > FX.EPS ? brl(e.coberto) + ' já reservado' : '',
         i._direto > FX.EPS ? brl(i._direto) + ' gasto direto nesta categoria' : ''].filter(Boolean).join(' · ');
     const categorias = cx?.finalidade === 'sazonais' && i.tipo === 'aporte'
       ? categoriasSazonais(i, itens, ctx, e?.valor ?? valor) : [];
-    adicionar(reserva?._data || i._data, { aSeparar, feito, contaAberta: pendente && i.tipo === 'pagamento', html: `<div class="q-check plano-destino plano-${tipo} ${feito ? 'q-check-feito' : ''}">
+    adicionar(reserva?._data || i._data, { aSeparar, feito, html: `<div class="q-check plano-destino plano-${tipo} ${feito ? 'q-check-feito' : ''}">
       <div><span class="plano-tipo">${icone}${rotulo}</span><strong>${feito ? '✓ ' : ''}${esc(nome)}</strong>${sub ? `<small>${esc(sub)}</small>` : ''}</div>
-      ${pendente && !fechado
+      ${editar
         ? `<button class="plano-valor plano-editar" onclick="formValorPlano('${i.id}')" aria-label="Editar valor · ${esc(nome)}"><b>${brl(valor)}</b><small>Editar valor</small></button>`
         : `<b class="plano-valor">${brl(valor)}</b>`}
       ${pendente && cobertura != null && cobertura < aSeparar ? `<div class="plano-cobertura">${cobertura > FX.EPS ? brl(cobertura) + ' do saldo agora · ' + brl(FX.r2(aSeparar - cobertura)) + ' ficam pendentes' : 'Aguardando saldo'}</div>` : ''}
-      ${pendente && !fechado ? `<button class="btn mini sec" onclick="formExecutar('${i.id}', ${sugestao ?? 'null'}, true)" aria-label="${acao} · ${esc(nome)}">${acao}</button>` : ''}
-      ${feito && !fechado && i.tipo === 'pagamento' && i._movs.length ? `<button class="btn mini sec plano-desmarcar" onclick="formDesmarcarPagamento('${i.id}')">Desmarcar pago</button>` : ''}
+      ${editar ? `<button class="btn mini sec" onclick="formExecutar('${i.id}', ${sugestao ?? 'null'}, true)" aria-label="${acao} · ${esc(nome)}">${acao}</button>` : ''}
+      ${desfazer ? `<button class="btn mini sec plano-desmarcar" onclick="formDesmarcarPagamento('${i.id}')">Desmarcar pago</button>` : ''}
       ${i.tipo === 'prolabore' && ST.pfLiberado ? `<button class="lnk sm plano-ver-pf" onclick="setEnt('PF')">Ver destinos no pessoal</button>` : ''}
       ${categorias.length ? `<details class="q-categorias" ${feito ? '' : 'open'}><summary>Divisão por categoria</summary>
         ${categorias.map(c => `<div class="kv sm"><span>${esc(c.nome)}</span><b>${brl(c.valor)}</b></div>`).join('')}</details>` : ''}
@@ -694,21 +698,12 @@ function cartaoCaminho(Q, itens, ctx, fechado, agora) {
     return `<div class="q-dia"><h4>${data === ctx.hoje ? 'Hoje' : dm(data)}</h4>
       ${total > FX.EPS ? `<span>${brl(total)} a direcionar</span>` : ''}</div>${linhas.slice().sort((a, b) => Number(!!a.feito) - Number(!!b.feito)).map(l => l.html).join('')}`;
   };
-  // O histórico do PJ muda apenas a apresentação, sem dispensar pendências.
-  const anteriores = Q.entidade === 'PJ' ? porData.filter(([data]) => data < ctx.hoje) : [];
-  const contasAbertas = anteriores.reduce((n, [, linhas]) => n + linhas.filter(l => l.contaAberta).length, 0);
-  const atuais = porData.filter(([data]) => data === ctx.hoje || (Q.entidade !== 'PJ' && data < ctx.hoje));
+  const atuais = porData.filter(([data]) => data <= ctx.hoje);
   const futuras = porData.filter(([data]) => data > ctx.hoje);
   return `<section class="card q-cam"><h3>O que fazer agora</h3>
-    ${atuais.map(linhasDoDia).join('') || (anteriores.length ? '<p class="muted sm">Nenhum item para hoje.</p>' : '<p class="muted sm">Nada pendente até hoje.</p>')}
+    ${atuais.map(linhasDoDia).join('') || '<p class="muted sm">Nada pendente até hoje.</p>'}
     ${futuras.length ? `<details class="q-detalhes plano-proximos"><summary>Próximos dias · a partir de ${dm(futuras[0][0])}</summary>
       ${futuras.map(linhasDoDia).join('')}</details>` : ''}
-    ${anteriores.length ? `<details class="q-detalhes plano-anteriores"><summary>Conferir com o extrato
-      ${contasAbertas ? `<span class="t-alerta">${contasAbertas} ${contasAbertas === 1 ? 'conta em aberto' : 'contas em aberto'}</span>` : ''}</summary>
-      <p class="muted sm">Dias anteriores do plano PJ. Recolher esta lista não confirma pagamentos nem transferências. As pendências continuam no cálculo do saldo.</p>
-      ${anteriores.map(linhasDoDia).join('')}
-      <button class="btn mini sec" onclick="const lista=this.closest('details'); lista.open=false; lista.querySelector('summary').focus()">Conferir depois</button>
-    </details>` : ''}
   </section>`;
 }
 

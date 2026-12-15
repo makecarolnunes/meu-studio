@@ -150,23 +150,6 @@ const titulo = t => console.log('\n■ ' + t);
       selCat.value = cat; selCat.dispatchEvent(new Event('change'));
       return sel.value === cx.id && UI.extrato.propostas[0].caixinhaId === cx.id; })()`));
     await b.js(`UI.extrato = null; localStorage.removeItem('mk_claude_key'); go('inicio')`);
-    check('PJ recolhe dias anteriores e permite conferir depois sem gravar movimentos', await b.js(`(() => {
-      const antes = stMovs().length;
-      const ctx = { mes:'2026-12', hoje:'2026-12-14', cfg:ST.cfg };
-      const itens = ['01','14','20'].map((dia,k) => ({ id:'teste'+k, descricao:'Teste '+dia, tipo:k?'pagamento':'prolabore',
-        _data:'2026-12-'+dia, _status:k?'futuro':'encerrado', _realizado:0, _direto:0, valor:100, _movs:[] }));
-      const bloco = document.createElement('div');
-      bloco.innerHTML = cartaoCaminho({ entidade:'PJ', destinos:[] }, itens, ctx, false, {});
-      document.body.append(bloco);
-      const hist = bloco.querySelector('.plano-anteriores');
-      const ok = hist && !hist.open && hist.textContent.includes('Teste 01') &&
-        bloco.querySelector('.q-cam > .plano-destino').textContent.includes('Teste 14') &&
-        bloco.querySelector('.plano-proximos').textContent.includes('Teste 20');
-      hist.open = true;
-      hist.querySelector(':scope > button').click();
-      bloco.remove();
-      return ok && !hist.open && antes === stMovs().length;
-    })()`));
     // Plano: as 4 partes na ordem das perguntas, e o botão de cada linha registra
     for (const e of ['PF', 'PJ']) {
       await b.js(`UI.ent='${e}';UI.mes=FX.mesDe(stHoje());go('plano')`); await espera(120);

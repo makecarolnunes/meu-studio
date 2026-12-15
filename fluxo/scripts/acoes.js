@@ -384,12 +384,12 @@ const AC = (function () {
 
   async function desmarcarPagamento(id) {
     const item = stItem(id);
-    if (!item || item.tipo !== 'pagamento') throw _erro('Conta não encontrada.');
+    if (!item || !['pagamento', 'prolabore'].includes(item.tipo)) throw _erro('Conta não encontrada.');
     if (item.entidade === 'PF' && !ST.pfLiberado) throw _erro('Abra o financeiro pessoal para editar.');
     _planoAberto(item.mes);
     const { movs, hoje, cfg } = stCtx(item.mes);
     const atual = FX.itensDoMes(ST.itens, item.mes, movs, hoje, cfg).find(i => i.id === id);
-    if (atual?._status !== 'feito' || !atual._movs.length) throw _erro('Esta conta não tem pagamento para desmarcar.');
+    if (!atual?._movs.length || (item.tipo !== 'prolabore' && atual._status !== 'feito')) throw _erro('Esta conta não tem pagamento para desmarcar.');
     // O lançamento continua sendo um gasto. O marcador impede religação automática.
     for (const mov of atual._movs) await stSalvarMeta(mov.tabela, mov.id, { planoItemId: '-' });
     if (item.dispensado) await retomarItem(id);
@@ -403,13 +403,13 @@ const AC = (function () {
     _planoAberto(item.mes);
     const { movs, hoje, cfg } = stCtx(item.mes);
     const atual = FX.itensDoMes(ST.itens, item.mes, movs, hoje, cfg).find(i => i.id === id);
-    if (!atual || !FX.PENDENTE(atual._status)) throw _erro('Este item já foi concluído ou saiu do plano.');
+    const anterior = item.tipo === 'prolabore' && atual?._status === 'encerrado';
+    if (!atual || (!FX.PENDENTE(atual._status) && !anterior)) throw _erro('Este item já foi concluído ou saiu do plano.');
     // Zero explícito dispensa a previsão mensal. Lançamentos reais continuam positivos.
     const n = FX.parseValor(valor);
     if (!Number.isFinite(n) || n < 0 || (n > 0 && r2(n) === 0))
       throw _erro('Informe um valor válido, igual ou maior que zero.');
     const previsto = r2(n);
-    if (!previsto && item.tipo === 'prolabore') throw _erro('Informe um pró-labore maior que zero.');
     if (!previsto && (atual._movs.length || atual._direto > FX.EPS))
       throw _erro('Já existe movimentação neste item. Confira os lançamentos antes de zerar.');
     if (previsto + FX.EPS < atual._realizado + atual._direto) {

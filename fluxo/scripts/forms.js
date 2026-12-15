@@ -66,7 +66,7 @@ function formExecutar(itemId, valorSugerido, peloChecklist) {
   const i = FX.itensDoMes(ST.itens, ST.itens.find(x => x.id === itemId).mes, ctx.movs, ctx.hoje, ctx.cfg).find(x => x.id === itemId);
   if (!i) return;
   if (i.entidade === 'PF' && !ST.pfLiberado && i.tipo !== 'prolabore') return abrirLoginPF();
-  const falta = i._falta || i.valor;
+  const falta = i._faltou || i._falta || i.valor;
   const cx = i.caixinhaId ? stConta(i.caixinhaId) : null;
   let corpo = '';
   if (i.tipo === 'aporte') {
@@ -88,7 +88,11 @@ function formExecutar(itemId, valorSugerido, peloChecklist) {
   }
   // Já pago por outro caminho (Pix pelo extrato, pago pela PJ…)? Liga o lançamento
   // existente em vez de criar outro — evita pagamento em dobro.
-  const jaPagos = i.tipo === 'pagamento' ? candidatosPagamento(i) : [];
+  const jaPagos = i.tipo === 'prolabore'
+    ? stMovs().filter(m => m.tabela === 'saidas' && m.classe === 'prolabore' && m.realizado &&
+        !m.planoItemId && (m.data.startsWith(i.mes) || m.semVinculo))
+      .sort((a,b) => Math.abs(FX.difDias(a.data,i._data)) - Math.abs(FX.difDias(b.data,i._data)))
+    : i.tipo === 'pagamento' ? candidatosPagamento(i) : [];
   abrirModal(`<h2>${i.tipo === 'prolabore' ? 'Registrar pró-labore' : ACAO_LABEL[i.tipo]} · ${esc(FX.nomeItem(i))}</h2>
     <div class="muted sm">Previsto ${brl(i.valor)} para ${dm(i._data)}${i._realizado ? ` · já feito ${brl(i._realizado)}` : ''}</div>
     ${jaPagos.length ? `<div class="sub-t">Já pagou?${info('Se o pagamento já está no app (veio do extrato, saiu pela PJ…), toque nele para ligar a esta conta. Não cria outro.')}</div>
@@ -155,7 +159,7 @@ function formDesmarcarPagamento(id) {
   const i = stItem(id);
   if (!i) return;
   abrirModal(`<h2>Desmarcar pagamento · ${esc(FX.nomeItem(i))}</h2>
-    <p>A conta volta às pendências para você editar. O lançamento continua em Movimentos e pode ser ligado à conta novamente.</p>
+    ${i.tipo === 'prolabore' ? '<p>As transferências serão desvinculadas desta parcela. Os lançamentos e saldos do PJ e PF continuam iguais. Para marcar de novo, escolha o repasse já registrado em “Marcar pago”.</p>' : '<p>A conta volta às pendências para você editar. O lançamento continua em Movimentos e pode ser ligado à conta novamente.</p>'}
     ${rodape(`executar(() => AC.desmarcarPagamento('${i.id}'), 'Conta reaberta').then(r => { if (r !== undefined) formValorPlano('${i.id}'); })`, 'Desmarcar pago')}`);
 }
 
@@ -164,7 +168,7 @@ function formValorPlano(id) {
   if (!i) return;
   abrirModal(`<h2>Editar valor · ${esc(FX.nomeItem(i))}</h2>
     ${campo('Valor total previsto', inValor('vc-valor', i.valor))}
-    ${i.tipo !== 'prolabore' ? `<div class="sm muted">Digite 0 para retirar este item de ${nomeMes(i.mes)} sem registrar pagamento ou reserva.</div>` : ''}
+    <div class="sm muted">Digite 0 para retirar este item do mês sem registrar movimentação.</div>
     <p class="sm muted">A mudança vale só para ${nomeMes(i.mes)}.</p>
     ${rodape(`executar(() => AC.editarValorPlano('${i.id}', $v('vc-valor')), 'Valor atualizado')`, 'Salvar valor')}`);
 }
