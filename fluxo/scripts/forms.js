@@ -164,6 +164,7 @@ function formValorPlano(id) {
   if (!i) return;
   abrirModal(`<h2>Editar valor · ${esc(FX.nomeItem(i))}</h2>
     ${campo('Valor total previsto', inValor('vc-valor', i.valor))}
+    ${i.tipo !== 'prolabore' ? `<div class="sm muted">Digite 0 para retirar este item de ${nomeMes(i.mes)} sem registrar pagamento ou reserva.</div>` : ''}
     <p class="sm muted">A mudança vale só para ${nomeMes(i.mes)}.</p>
     ${rodape(`executar(() => AC.editarValorPlano('${i.id}', $v('vc-valor')), 'Valor atualizado')`, 'Salvar valor')}`);
 }

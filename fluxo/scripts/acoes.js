@@ -301,7 +301,7 @@ const AC = (function () {
       const a = { motivo: ajuste.motivo || '', origem: ajuste.origem || 'manual', em: stHoje() };
       if (ajuste.valorPagamento != null) {
         const v = FX.parseValor(ajuste.valorPagamento);
-        if (!(v > 0)) throw _erro('Informe o valor da conta.');
+        if (!Number.isFinite(v) || v < 0) throw _erro('Informe o valor da conta.');
         Object.assign(a, anterior, { valorPagamento: r2(v), em: stHoje() });
       } else {
         if (anterior.valorPagamento != null) a.valorPagamento = anterior.valorPagamento;
@@ -404,7 +404,14 @@ const AC = (function () {
     const { movs, hoje, cfg } = stCtx(item.mes);
     const atual = FX.itensDoMes(ST.itens, item.mes, movs, hoje, cfg).find(i => i.id === id);
     if (!atual || !FX.PENDENTE(atual._status)) throw _erro('Este item já foi concluído ou saiu do plano.');
-    const previsto = _valor(valor);
+    // Zero explícito dispensa a previsão mensal. Lançamentos reais continuam positivos.
+    const n = FX.parseValor(valor);
+    if (!Number.isFinite(n) || n < 0 || (n > 0 && r2(n) === 0))
+      throw _erro('Informe um valor válido, igual ou maior que zero.');
+    const previsto = r2(n);
+    if (!previsto && item.tipo === 'prolabore') throw _erro('Informe um pró-labore maior que zero.');
+    if (!previsto && (atual._movs.length || atual._direto > FX.EPS))
+      throw _erro('Já existe movimentação neste item. Confira os lançamentos antes de zerar.');
     if (previsto + FX.EPS < atual._realizado + atual._direto) {
       throw _erro('O valor precisa cobrir o que já foi pago, transferido ou guardado neste item.');
     }
@@ -421,6 +428,7 @@ const AC = (function () {
       const ajuste = origem[1] === 'p' ? { valorPagamento: previsto } : { valor: previsto };
       return ajustarLinhaMes(item.mes, origem[2], ajuste);
     }
+    if (!previsto) return dispensarItem(id, 'Sem previsão neste mês');
     return stSalvar('fin_plano_itens', { ...item, valor: previsto }, 'editar-valor-plano');
   }
 

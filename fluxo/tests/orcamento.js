@@ -237,6 +237,23 @@ const movs = () => run('stMovs()');
   const base = ORC.gerarItensMes(ST.cfg.orcamento, '2027-02', ST.cfg, ST.contas);
   igual('A edição não se propaga para fevereiro', base.find(i => i.chave === semana1.origemItemId.slice(4)).valor === 410, false);
 
+  titulo('12. Zerar despesas e reservas apenas neste mês');
+  const antes = run('stMovs().length');
+  const contaZero = itensMes(JAN).find(i => i.tipo === 'pagamento' && /^orc:l:/.test(i.origemItemId) &&
+    !FX.realizadoDoItem(i, run('stMovs()')).movs.length && !i.dispensado);
+  for (const v of ['', '-5', 'abc']) {
+    let recusado = false;
+    try { await AC.editarValorPlano(reserva.id, v); } catch (e) { recusado = !!e.usuario; }
+    igual('Recusa valor inválido ' + JSON.stringify(v), recusado, true);
+  }
+  for (const [i, v] of [[item(JAN, 'Assinaturas no cartão', 'PJ'), '0'], [reserva, '0'], [contaZero, '0,00']]) {
+    await AC.editarValorPlano(i.id, v);
+    igual('Sai do plano do mês: ' + i.descricao, itensMes(JAN).some(j => j.id === i.id), false);
+  }
+  igual('Zero persiste após sincronizar', (await AC.sincronizarMes(JAN)).mudou, false);
+  igual('Nenhum movimento criado', run('stMovs().length'), antes);
+  igual('Fevereiro continua igual', JSON.stringify(ORC.gerarItensMes(ST.cfg.orcamento, '2027-02', ST.cfg, ST.contas)) === JSON.stringify(base), true);
+
   console.log(`\n${falhas ? '✗' : '✓'} ${ok} verificações ok, ${falhas} falha(s)`);
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
